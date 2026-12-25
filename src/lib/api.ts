@@ -1,0 +1,138 @@
+import type { z } from "zod";
+
+/** Small client calls only. Every response is checked before it is used. */
+export type ApiErrorKind = "busy" | "quota" | "bad-request" | "unavailable" | "network" | "bad-response" | "aborted";
+
+export class ApiError extends Error {
+  constructor(
+    public kind: ApiErrorKind,
+    public path: string,
+    detail = "",
+  ) {
+    super(`${path}: ${kind}${detail ? ` (${detail})` : ""}`);
+  }
+}
+
+export interface CallOptions {
+  signal: AbortSignal;
+  /** Called while waiting for a busy server, so the UI can count down. */
+  onBusy?: (seconds: number) => void;
+  timeoutMs?: number;
+}
+
+const MAX_BUSY_RETRIES = 3;
+
+function wait(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(new ApiError("aborted", "wait"));
+    const stop = () => {
+      clearTimeout(id);
+      reject(new ApiError("aborted", "wait"));
+    };
+    const id = setTimeout(() => {
+      signal.removeEventListener("abort", stop);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", stop, { once: true });
+  });
+}
+export const delay = wait;
+
+/** Gives up quietly after `ms`, so one stuck download can never freeze a story. */
+export function within<T>(job: Promise<T>, ms: number, otherwise: T): Promise<T> {
+  let id: ReturnType<typeof setTimeout>;
+  const limit = new Promise<T>((resolve) => {
+    id = setTimeout(() => resolve(otherwise), ms);
+  });
+  return Promise.race([job, limit]).finally(() => clearTimeout(id));
+}
+
+function devQuery(): string {
+  if (typeof window === "undefined") return "";
+  const q = new URLSearchParams(window.location.search);
+  const keep = new URLSearchParams();
+  for (const k of ["fixture", "sim"]) {
+    const v = q.get(k);
+    if (v) keep.set(k, v);
+  }
+  const s = keep.toString();
+  return s ? `?${s}` : "";
+}
+
+export async function call<T extends z.ZodType>(
+  path: string,
+  body: Record<string, unknown> | FormData,
+  schema: T,
+  { signal, onBusy, timeoutMs = 20_000 }: CallOptions,
+): Promise<z.infer<T>> {
+  let busy = 0;
+  let smaller = false;
+  for (let attempt = 0; ; attempt++) {
+    const timer = new AbortController();
+    const relay = () => timer.abort();
+    if (signal.aborted) throw new ApiError("aborted", path);
+    signal.addEventListener("abort", relay, { once: true });
+    const timeout = setTimeout(relay, timeoutMs);
+    let res: Response;
+    let text: string;
+    try {
+      const isForm = body instanceof FormData;
+      const payload = isForm ? body : JSON.stringify(smaller ? { ...body, smaller: true } : body);
+      if (isForm && smaller) body.set("smaller", "true");
+      res = await fetch(`/api/${path}${devQuery()}`, {
+        method: "POST",
+        body: payload,
+        headers: { ...(isForm ? {} : { "content-type": "application/json" }), "x-attempt": String(attempt) },
+        signal: timer.signal,
+        cache: "no-store",
+      });
+      text = await res.text();
+    } catch {
+      throw new ApiError(signal.aborted ? "aborted" : "network", path);
+    } finally {
+      clearTimeout(timeout);
+      signal.removeEventListener("abort", relay);
+    }
+
+    if (res.status === 429) {
+      if (busy >= MAX_BUSY_RETRIES) throw new ApiError("busy", path);
+      const asked = Number(res.headers.get("retry-after"));
+      const seconds = Math.min(60, Math.max(Number.isFinite(asked) ? asked : 0, 2 ** busy));
+      busy++;
+      onBusy?.(seconds);
+      await wait(seconds * 1000, signal);
+      continue;
+    }
+    if (res.status === 402) throw new ApiError("quota", path);
+    if (res.status === 422 || res.status === 400) {
+      let field = "unknown";
+      try {
+        field = String((JSON.parse(text) as { field?: unknown }).field ?? "unknown");
+      } catch {
+        // the body was not JSON
+      }
+      console.warn(`[rangmanch] ${path} rejected the field "${field}"`);
+      throw new ApiError("bad-request", path, field);
+    }
+    if (res.status >= 500) {
+      if (smaller) throw new ApiError("unavailable", path);
+      smaller = true;
+      continue;
+    }
+    if (!res.ok) throw new ApiError("unavailable", path, String(res.status));
+
+    let json: unknown;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      throw new ApiError("bad-response", path, "not JSON");
+    }
+    const parsed = schema.safeParse(json);
+    if (!parsed.success) {
+      const where = parsed.error.issues[0]?.path.join(".") ?? "";
+      console.warn(`[rangmanch] ${path} returned an unexpected shape at "${where}"`);
+      throw new ApiError("bad-response", path, where);
+    }
+    return parsed.data;
+  }
+}

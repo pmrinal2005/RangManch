@@ -1,0 +1,94 @@
+/** One page through Sarvam Document AI Extract (basic mode), keeping the box of every rule. */
+import { ExtractionSchema, type Extraction, type PageBox } from "@/lib/contracts";
+import { sfetch, SarvamError, type Key } from "./sarvam";
+
+const SCHEMA = {
+  type: "object",
+  properties: {
+    title: { type: "string", description: "The heading of the page, exactly as printed" },
+    rules: {
+      type: "array",
+      description: "Every safety instruction or rule on the page, in order",
+      items: {
+        type: "object",
+        properties: {
+          text: { type: "string", description: "The instruction copied word for word" },
+          consequence: { type: "string", description: "What the page says happens if the rule is broken, word for word. Empty if the page does not say." },
+        },
+      },
+    },
+  },
+};
+
+interface Annotated {
+  sources?: { page_num?: number; bbox_norm?: number[] }[];
+}
+
+/** Width over height, read from the file header. No image library. */
+function aspectOf(bytes: Buffer): number {
+  if (bytes.length > 24 && bytes.readUInt32BE(0) === 0x89504e47) return bytes.readUInt32BE(16) / bytes.readUInt32BE(20) || 0.707;
+  for (let i = 2; bytes[0] === 0xff && i + 9 < bytes.length; ) {
+    const marker = bytes[i + 1];
+    if (marker >= 0xc0 && marker <= 0xc3) return bytes.readUInt16BE(i + 7) / bytes.readUInt16BE(i + 5) || 0.707;
+    i += 2 + bytes.readUInt16BE(i + 2);
+  }
+  return 0.707; // A4, for PDF
+}
+
+/** [left, top, right, bottom] from the service; the app wants [x, y, width, height]. */
+function boxOf(a: Annotated | undefined): PageBox {
+  const b = a?.sources?.[0]?.bbox_norm;
+  if (!b || b.length !== 4) return [0, 0, 1, 1];
+  const c = (n: number) => Math.max(0, Math.min(1, n));
+  return [c(b[0]), c(b[1]), c(b[2] - b[0]), c(b[3] - b[1])];
+}
+
+export async function readPage(key: Key, file: Blob, id: string): Promise<{ extraction: Extraction; consequences: Record<string, string> }> {
+  const bytes = Buffer.from(await file.arrayBuffer());
+  const name = file.type === "application/pdf" ? "page.pdf" : file.type === "image/png" ? "page.png" : "page.jpg";
+  const job = (await sfetch(key, "/doc-ai/v1/job/extract", {
+    form: () => {
+      const f = new FormData();
+      f.set("file", new Blob([bytes], { type: file.type }), name);
+      f.set("schema", JSON.stringify(SCHEMA));
+      f.set("mode", "basic");
+      return f;
+    },
+  })) as { job_id?: string };
+  if (!job.job_id) throw new SarvamError(502, "no job id");
+
+  const until = Date.now() + 35_000;
+  let status = "pending";
+  while (!["completed", "partially_completed"].includes(status)) {
+    if (Date.now() > until || status === "failed" || status === "rejected") throw new SarvamError(502, `extract ${status}`);
+    await new Promise((r) => setTimeout(r, 2500));
+    status = ((await sfetch(key, `/doc-ai/v1/job/${job.job_id}/status`, { method: "GET" })) as { status: string }).status;
+  }
+  const out = (await sfetch(key, `/doc-ai/v1/job/${job.job_id}/results`, { method: "GET" })) as {
+    result?: { title?: string; rules?: { text?: string; consequence?: string }[] };
+    annotations?: { rules?: { text?: Annotated }[] };
+  };
+
+  const consequences: Record<string, string> = {};
+  const rules = (out.result?.rules ?? [])
+    .map((r, i) => ({ r, source: out.annotations?.rules?.[i]?.text }))
+    .filter(({ r, source }) => r.text?.trim() && (source?.sources?.[0]?.page_num ?? 1) === 1)
+    .slice(0, 12)
+    .map(({ r, source }, i) => {
+      const ruleId = `rule-${i + 1}`;
+      if (r.consequence?.trim()) consequences[ruleId] = r.consequence.trim().slice(0, 300);
+      return { id: ruleId, text: r.text!.trim().slice(0, 400), page: 1, box: boxOf(source) };
+    });
+  const title = out.result?.title?.trim();
+  const extraction = ExtractionSchema.parse({
+    id,
+    sample: false,
+    page: {
+      number: 1,
+      aspect: aspectOf(bytes),
+      blocks: [...(title ? [{ text: title.slice(0, 400), box: [0.05, 0.03, 0.9, 0.06], style: "title" }] : []), ...rules.map((r) => ({ text: r.text, box: r.box, style: "rule" }))],
+    },
+    rules,
+  });
+  return { extraction, consequences };
+}

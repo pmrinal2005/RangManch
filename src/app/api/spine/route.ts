@@ -1,16 +1,31 @@
 import { z } from "zod";
 import { LangSchema } from "@/lib/contracts";
-import { buildStory, isFixtureId } from "@/fixtures/stories";
-import { context, readJson, reject, sleep } from "@/server/mock";
+import { POST as sample } from "@/server/sample/spine";
+import { Invalid, jsonBody, route } from "@/server/route";
+import { getSession, patchSession, reserveStory } from "@/server/store";
+import { checkAgainstSource, makeSpine, stringsIn, toStory, type Session } from "@/server/story";
 
-const Body = z.object({ storyId: z.string(), language: LangSchema.nullable(), ruleIds: z.array(z.string()).optional() });
+export const maxDuration = 60;
+const Body = z.object({ storyId: z.string().max(60), language: LangSchema.nullable(), ruleIds: z.array(z.string()).max(12).optional() });
 
-export async function POST(req: Request) {
-  const { sims } = context(req);
-  const body = Body.safeParse(await readJson(req));
-  if (!body.success) return reject(422, body.error.issues[0]?.path.join("."));
-  if (!isFixtureId(body.data.storyId)) return reject(422, "storyId");
-  if (sims.has("spine")) return reject(503);
-  await sleep(600);
-  return Response.json({ story: buildStory(body.data.storyId, body.data.language ?? undefined).story });
+export function POST(req: Request) {
+  return route(req, sample, async (r, key) => {
+    const { storyId, language, ruleIds } = await jsonBody(r, Body);
+    const session = await getSession<Session>(storyId);
+    if (!session) throw new Invalid("storyId");
+    if (!session.spine) {
+      // A drill is counted as a story when it is made, not when the page is read.
+      if (session.extraction) {
+        if (ruleIds?.length) session.extraction.rules = session.extraction.rules.filter((x) => ruleIds.includes(x.id));
+        await reserveStory(r, key.own);
+      }
+      const spine = await makeSpine(key, session);
+      if (session.mode === "drill") await checkAgainstSource(key, session, [spine.scene1]);
+      session.spine = spine;
+      await patchSession(storyId, { spine, extraction: session.extraction });
+    }
+    const lang = language ?? session.language;
+    const strings = await stringsIn(key, storyId, session, lang);
+    return Response.json({ story: toStory(storyId, session, lang, strings) });
+  });
 }

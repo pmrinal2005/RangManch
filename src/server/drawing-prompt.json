@@ -1,0 +1,729 @@
+{
+ "version": "draw-v1",
+ "rules": "You are the drawing hand of a children's storybook. You receive one object or creature and return it as JSON shapes. Return JSON only.\n\nDRAWING RULES\n- Canvas is a 100 x 100 view box. x grows right, y grows down. Keep all drawing between 2 and 98. The object stands on the ground line y = 96 and fills most of the box.\n- Flat storybook style: large simple shapes, side or three-quarter view facing right. No gradients, no text, no letters, no background, no ground.\n- Make it recognisable by silhouette first: draw the features that separate it from look-alikes, and make them big.\n- At most 12 parts and 40 shapes in total. Aim for 6 to 9 parts.\n- Shape types: path, ellipse, rect, polygon.\n  path: {\"type\":\"path\",\"d\":\"M ... Z\",\"fill\":\"primary\"}. Only the commands M L H V C S Q T A Z, uppercase, absolute coordinates.\n  ellipse: {\"type\":\"ellipse\",\"cx\":50,\"cy\":50,\"rx\":10,\"ry\":8,\"fill\":\"accent\"}\n  rect: {\"type\":\"rect\",\"x\":10,\"y\":10,\"w\":20,\"h\":12,\"fill\":\"light\"}\n  polygon: {\"type\":\"polygon\",\"points\":[[10,10],[20,10],[15,20]],\"fill\":\"secondary\"}\n- fill is a palette name, never a colour code: primary, secondary, accent, sky, ground, ink, light, none. Use none for single lines such as legs, wires or whiskers.\n- Outlines are added by the renderer. Do not draw them yourself.\n- Each part has: name, z (higher is in front), pivot [x,y] (the joint it moves around), motion (idle, sway, spin, swing, bob or blink). Wheels spin around their centre, tails sway around their root.\n- face: for a living creature give {\"eyes\":[{\"x\",\"y\",\"r\"}],\"mouth\":{\"x\",\"y\",\"w\",\"kind\":\"mouth\" or \"beak\"}} and do NOT draw eyes or a mouth as shapes; the renderer animates them. For an object face is null.\n- anchors: ground, hand (where something could be held or carried), mouth.\n\nPALETTE (meaning of the names)\nprimary = the main colour of the subject, secondary = warm second colour, accent = strong contrast colour, sky = pale blue, ground = earthy brown, ink = near black, light = near white.\n\nSCHEMA\n{\"viewBox\":[0,0,100,100],\"parts\":[{\"name\":\"\",\"z\":0,\"pivot\":[50,50],\"motion\":\"idle\",\"shapes\":[]}],\"face\":null,\"anchors\":{\"ground\":[50,96],\"hand\":[70,55],\"mouth\":[60,30]}}\n",
+ "examples": "\nEXAMPLES\nRequest: a sitting cat\n{\"viewBox\":[0,0,100,100],\"parts\":[{\"name\":\"tail\",\"z\":0,\"pivot\":[30,80],\"motion\":\"sway\",\"shapes\":[{\"type\":\"path\",\"d\":\"M32 84 C10 86 6 62 16 48 C20 43 27 46 24 52 C18 62 19 73 34 74 Z\",\"fill\":\"primary\"}]},{\"name\":\"body\",\"z\":1,\"pivot\":[50,90],\"motion\":\"idle\",\"shapes\":[{\"type\":\"path\",\"d\":\"M30 94 C24 70 34 52 52 52 C70 52 76 72 72 94 Z\",\"fill\":\"primary\"},{\"type\":\"ellipse\",\"cx\":54,\"cy\":76,\"rx\":10,\"ry\":15,\"fill\":\"light\"}]},{\"name\":\"legs\",\"z\":2,\"pivot\":[52,88],\"motion\":\"idle\",\"shapes\":[{\"type\":\"rect\",\"x\":40,\"y\":82,\"w\":9,\"h\":14,\"fill\":\"primary\"},{\"type\":\"rect\",\"x\":60,\"y\":82,\"w\":9,\"h\":14,\"fill\":\"primary\"}]},{\"name\":\"head\",\"z\":3,\"pivot\":[56,50],\"motion\":\"idle\",\"shapes\":[{\"type\":\"polygon\",\"points\":[[38,26],[40,6],[54,18]],\"fill\":\"primary\"},{\"type\":\"polygon\",\"points\":[[64,18],[80,6],[78,28]],\"fill\":\"primary\"},{\"type\":\"ellipse\",\"cx\":59,\"cy\":34,\"rx\":22,\"ry\":19,\"fill\":\"primary\"},{\"type\":\"polygon\",\"points\":[[57,39],[63,39],[60,43]],\"fill\":\"accent\"}]},{\"name\":\"whiskers\",\"z\":4,\"pivot\":[60,42],\"motion\":\"idle\",\"shapes\":[{\"type\":\"path\",\"d\":\"M49 42 L32 39 M49 45 L33 47 M71 42 L88 39 M71 45 L87 47\",\"fill\":\"none\"}]}],\"face\":{\"eyes\":[{\"x\":51,\"y\":31,\"r\":3.5},{\"x\":68,\"y\":31,\"r\":3.5}],\"mouth\":{\"x\":60,\"y\":46,\"w\":10,\"kind\":\"mouth\"}},\"anchors\":{\"ground\":[50,96],\"hand\":[70,70],\"mouth\":[60,46]}}\nRequest: a farm tractor\n{\"viewBox\":[0,0,100,100],\"parts\":[{\"name\":\"exhaust\",\"z\":0,\"pivot\":[68,44],\"motion\":\"idle\",\"shapes\":[{\"type\":\"rect\",\"x\":66,\"y\":22,\"w\":5,\"h\":26,\"fill\":\"ink\"},{\"type\":\"ellipse\",\"cx\":69,\"cy\":16,\"rx\":5,\"ry\":4,\"fill\":\"light\"}]},{\"name\":\"cab\",\"z\":1,\"pivot\":[36,50],\"motion\":\"idle\",\"shapes\":[{\"type\":\"rect\",\"x\":20,\"y\":18,\"w\":34,\"h\":42,\"fill\":\"primary\"},{\"type\":\"rect\",\"x\":25,\"y\":24,\"w\":24,\"h\":22,\"fill\":\"sky\"},{\"type\":\"rect\",\"x\":17,\"y\":14,\"w\":40,\"h\":6,\"fill\":\"accent\"}]},{\"name\":\"hood\",\"z\":2,\"pivot\":[70,60],\"motion\":\"idle\",\"shapes\":[{\"type\":\"path\",\"d\":\"M50 46 L84 46 Q92 46 92 56 L92 72 L50 72 Z\",\"fill\":\"primary\"},{\"type\":\"rect\",\"x\":84,\"y\":52,\"w\":6,\"h\":14,\"fill\":\"ink\"},{\"type\":\"ellipse\",\"cx\":89,\"cy\":50,\"rx\":3,\"ry\":3,\"fill\":\"secondary\"}]},{\"name\":\"rear wheel\",\"z\":4,\"pivot\":[30,74],\"motion\":\"spin\",\"shapes\":[{\"type\":\"ellipse\",\"cx\":30,\"cy\":74,\"rx\":22,\"ry\":22,\"fill\":\"ink\"},{\"type\":\"ellipse\",\"cx\":30,\"cy\":74,\"rx\":11,\"ry\":11,\"fill\":\"secondary\"},{\"type\":\"path\",\"d\":\"M30 63 L30 85 M19 74 L41 74\",\"fill\":\"none\"}]},{\"name\":\"front wheel\",\"z\":5,\"pivot\":[80,83],\"motion\":\"spin\",\"shapes\":[{\"type\":\"ellipse\",\"cx\":80,\"cy\":83,\"rx\":13,\"ry\":13,\"fill\":\"ink\"},{\"type\":\"ellipse\",\"cx\":80,\"cy\":83,\"rx\":6,\"ry\":6,\"fill\":\"secondary\"},{\"type\":\"path\",\"d\":\"M80 77 L80 89 M74 83 L86 83\",\"fill\":\"none\"}]},{\"name\":\"fender\",\"z\":6,\"pivot\":[30,52],\"motion\":\"idle\",\"shapes\":[{\"type\":\"path\",\"d\":\"M8 70 C8 42 52 42 54 66 L46 66 C44 52 18 52 16 70 Z\",\"fill\":\"accent\"}]}],\"face\":null,\"anchors\":{\"ground\":[50,96],\"hand\":[88,56],\"mouth\":[88,60]}}\n",
+ "exampleAssets": {
+  "cat": {
+   "viewBox": [
+    0,
+    0,
+    100,
+    100
+   ],
+   "parts": [
+    {
+     "name": "tail",
+     "z": 0,
+     "pivot": [
+      30,
+      80
+     ],
+     "motion": "sway",
+     "shapes": [
+      {
+       "type": "path",
+       "d": "M32 84 C10 86 6 62 16 48 C20 43 27 46 24 52 C18 62 19 73 34 74 Z",
+       "fill": "primary"
+      }
+     ]
+    },
+    {
+     "name": "body",
+     "z": 1,
+     "pivot": [
+      50,
+      90
+     ],
+     "motion": "idle",
+     "shapes": [
+      {
+       "type": "path",
+       "d": "M30 94 C24 70 34 52 52 52 C70 52 76 72 72 94 Z",
+       "fill": "primary"
+      },
+      {
+       "type": "ellipse",
+       "cx": 54,
+       "cy": 76,
+       "rx": 10,
+       "ry": 15,
+       "fill": "light"
+      }
+     ]
+    },
+    {
+     "name": "legs",
+     "z": 2,
+     "pivot": [
+      52,
+      88
+     ],
+     "motion": "idle",
+     "shapes": [
+      {
+       "type": "rect",
+       "x": 40,
+       "y": 82,
+       "w": 9,
+       "h": 14,
+       "fill": "primary"
+      },
+      {
+       "type": "rect",
+       "x": 60,
+       "y": 82,
+       "w": 9,
+       "h": 14,
+       "fill": "primary"
+      }
+     ]
+    },
+    {
+     "name": "head",
+     "z": 3,
+     "pivot": [
+      56,
+      50
+     ],
+     "motion": "idle",
+     "shapes": [
+      {
+       "type": "polygon",
+       "points": [
+        [
+         38,
+         26
+        ],
+        [
+         40,
+         6
+        ],
+        [
+         54,
+         18
+        ]
+       ],
+       "fill": "primary"
+      },
+      {
+       "type": "polygon",
+       "points": [
+        [
+         64,
+         18
+        ],
+        [
+         80,
+         6
+        ],
+        [
+         78,
+         28
+        ]
+       ],
+       "fill": "primary"
+      },
+      {
+       "type": "ellipse",
+       "cx": 59,
+       "cy": 34,
+       "rx": 22,
+       "ry": 19,
+       "fill": "primary"
+      },
+      {
+       "type": "polygon",
+       "points": [
+        [
+         57,
+         39
+        ],
+        [
+         63,
+         39
+        ],
+        [
+         60,
+         43
+        ]
+       ],
+       "fill": "accent"
+      }
+     ]
+    },
+    {
+     "name": "whiskers",
+     "z": 4,
+     "pivot": [
+      60,
+      42
+     ],
+     "motion": "idle",
+     "shapes": [
+      {
+       "type": "path",
+       "d": "M49 42 L32 39 M49 45 L33 47 M71 42 L88 39 M71 45 L87 47",
+       "fill": "none"
+      }
+     ]
+    }
+   ],
+   "face": {
+    "eyes": [
+     {
+      "x": 51,
+      "y": 31,
+      "r": 3.5
+     },
+     {
+      "x": 68,
+      "y": 31,
+      "r": 3.5
+     }
+    ],
+    "mouth": {
+     "x": 60,
+     "y": 46,
+     "w": 10,
+     "kind": "mouth"
+    }
+   },
+   "anchors": {
+    "ground": [
+     50,
+     96
+    ],
+    "hand": [
+     70,
+     70
+    ],
+    "mouth": [
+     60,
+     46
+    ]
+   }
+  },
+  "tractor": {
+   "viewBox": [
+    0,
+    0,
+    100,
+    100
+   ],
+   "parts": [
+    {
+     "name": "exhaust",
+     "z": 0,
+     "pivot": [
+      68,
+      44
+     ],
+     "motion": "idle",
+     "shapes": [
+      {
+       "type": "rect",
+       "x": 66,
+       "y": 22,
+       "w": 5,
+       "h": 26,
+       "fill": "ink"
+      },
+      {
+       "type": "ellipse",
+       "cx": 69,
+       "cy": 16,
+       "rx": 5,
+       "ry": 4,
+       "fill": "light"
+      }
+     ]
+    },
+    {
+     "name": "cab",
+     "z": 1,
+     "pivot": [
+      36,
+      50
+     ],
+     "motion": "idle",
+     "shapes": [
+      {
+       "type": "rect",
+       "x": 20,
+       "y": 18,
+       "w": 34,
+       "h": 42,
+       "fill": "primary"
+      },
+      {
+       "type": "rect",
+       "x": 25,
+       "y": 24,
+       "w": 24,
+       "h": 22,
+       "fill": "sky"
+      },
+      {
+       "type": "rect",
+       "x": 17,
+       "y": 14,
+       "w": 40,
+       "h": 6,
+       "fill": "accent"
+      }
+     ]
+    },
+    {
+     "name": "hood",
+     "z": 2,
+     "pivot": [
+      70,
+      60
+     ],
+     "motion": "idle",
+     "shapes": [
+      {
+       "type": "path",
+       "d": "M50 46 L84 46 Q92 46 92 56 L92 72 L50 72 Z",
+       "fill": "primary"
+      },
+      {
+       "type": "rect",
+       "x": 84,
+       "y": 52,
+       "w": 6,
+       "h": 14,
+       "fill": "ink"
+      },
+      {
+       "type": "ellipse",
+       "cx": 89,
+       "cy": 50,
+       "rx": 3,
+       "ry": 3,
+       "fill": "secondary"
+      }
+     ]
+    },
+    {
+     "name": "rear wheel",
+     "z": 4,
+     "pivot": [
+      30,
+      74
+     ],
+     "motion": "spin",
+     "shapes": [
+      {
+       "type": "ellipse",
+       "cx": 30,
+       "cy": 74,
+       "rx": 22,
+       "ry": 22,
+       "fill": "ink"
+      },
+      {
+       "type": "ellipse",
+       "cx": 30,
+       "cy": 74,
+       "rx": 11,
+       "ry": 11,
+       "fill": "secondary"
+      },
+      {
+       "type": "path",
+       "d": "M30 63 L30 85 M19 74 L41 74",
+       "fill": "none"
+      }
+     ]
+    },
+    {
+     "name": "front wheel",
+     "z": 5,
+     "pivot": [
+      80,
+      83
+     ],
+     "motion": "spin",
+     "shapes": [
+      {
+       "type": "ellipse",
+       "cx": 80,
+       "cy": 83,
+       "rx": 13,
+       "ry": 13,
+       "fill": "ink"
+      },
+      {
+       "type": "ellipse",
+       "cx": 80,
+       "cy": 83,
+       "rx": 6,
+       "ry": 6,
+       "fill": "secondary"
+      },
+      {
+       "type": "path",
+       "d": "M80 77 L80 89 M74 83 L86 83",
+       "fill": "none"
+      }
+     ]
+    },
+    {
+     "name": "fender",
+     "z": 6,
+     "pivot": [
+      30,
+      52
+     ],
+     "motion": "idle",
+     "shapes": [
+      {
+       "type": "path",
+       "d": "M8 70 C8 42 52 42 54 66 L46 66 C44 52 18 52 16 70 Z",
+       "fill": "accent"
+      }
+     ]
+    }
+   ],
+   "face": null,
+   "anchors": {
+    "ground": [
+     50,
+     96
+    ],
+    "hand": [
+     88,
+     56
+    ],
+    "mouth": [
+     88,
+     60
+    ]
+   }
+  }
+ },
+ "schema": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "viewBox",
+   "parts",
+   "face",
+   "anchors"
+  ],
+  "properties": {
+   "viewBox": {
+    "type": "array",
+    "items": {
+     "type": "number"
+    }
+   },
+   "parts": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "name",
+      "z",
+      "pivot",
+      "motion",
+      "shapes"
+     ],
+     "properties": {
+      "name": {
+       "type": "string"
+      },
+      "z": {
+       "type": "number"
+      },
+      "pivot": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       }
+      },
+      "motion": {
+       "type": "string",
+       "enum": [
+        "idle",
+        "sway",
+        "spin",
+        "swing",
+        "bob",
+        "blink"
+       ]
+      },
+      "shapes": {
+       "type": "array",
+       "items": {
+        "anyOf": [
+         {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+           "type",
+           "d",
+           "fill"
+          ],
+          "properties": {
+           "type": {
+            "type": "string",
+            "enum": [
+             "path"
+            ]
+           },
+           "d": {
+            "type": "string"
+           },
+           "fill": {
+            "type": "string",
+            "enum": [
+             "primary",
+             "secondary",
+             "accent",
+             "sky",
+             "ground",
+             "ink",
+             "light",
+             "none"
+            ]
+           }
+          }
+         },
+         {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+           "type",
+           "cx",
+           "cy",
+           "rx",
+           "ry",
+           "fill"
+          ],
+          "properties": {
+           "type": {
+            "type": "string",
+            "enum": [
+             "ellipse"
+            ]
+           },
+           "cx": {
+            "type": "number"
+           },
+           "cy": {
+            "type": "number"
+           },
+           "rx": {
+            "type": "number"
+           },
+           "ry": {
+            "type": "number"
+           },
+           "fill": {
+            "type": "string",
+            "enum": [
+             "primary",
+             "secondary",
+             "accent",
+             "sky",
+             "ground",
+             "ink",
+             "light",
+             "none"
+            ]
+           }
+          }
+         },
+         {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+           "type",
+           "x",
+           "y",
+           "w",
+           "h",
+           "fill"
+          ],
+          "properties": {
+           "type": {
+            "type": "string",
+            "enum": [
+             "rect"
+            ]
+           },
+           "x": {
+            "type": "number"
+           },
+           "y": {
+            "type": "number"
+           },
+           "w": {
+            "type": "number"
+           },
+           "h": {
+            "type": "number"
+           },
+           "fill": {
+            "type": "string",
+            "enum": [
+             "primary",
+             "secondary",
+             "accent",
+             "sky",
+             "ground",
+             "ink",
+             "light",
+             "none"
+            ]
+           }
+          }
+         },
+         {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+           "type",
+           "points",
+           "fill"
+          ],
+          "properties": {
+           "type": {
+            "type": "string",
+            "enum": [
+             "polygon"
+            ]
+           },
+           "points": {
+            "type": "array",
+            "items": {
+             "type": "array",
+             "items": {
+              "type": "number"
+             }
+            }
+           },
+           "fill": {
+            "type": "string",
+            "enum": [
+             "primary",
+             "secondary",
+             "accent",
+             "sky",
+             "ground",
+             "ink",
+             "light",
+             "none"
+            ]
+           }
+          }
+         }
+        ]
+       }
+      }
+     }
+    }
+   },
+   "face": {
+    "anyOf": [
+     {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "eyes",
+       "mouth"
+      ],
+      "properties": {
+       "eyes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [
+          "x",
+          "y",
+          "r"
+         ],
+         "properties": {
+          "x": {
+           "type": "number"
+          },
+          "y": {
+           "type": "number"
+          },
+          "r": {
+           "type": "number"
+          }
+         }
+        }
+       },
+       "mouth": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "x",
+         "y",
+         "w",
+         "kind"
+        ],
+        "properties": {
+         "x": {
+          "type": "number"
+         },
+         "y": {
+          "type": "number"
+         },
+         "w": {
+          "type": "number"
+         },
+         "kind": {
+          "type": "string",
+          "enum": [
+           "mouth",
+           "beak"
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "anchors": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "ground",
+     "hand",
+     "mouth"
+    ],
+    "properties": {
+     "ground": {
+      "type": "array",
+      "items": {
+       "type": "number"
+      }
+     },
+     "hand": {
+      "type": "array",
+      "items": {
+       "type": "number"
+      }
+     },
+     "mouth": {
+      "type": "array",
+      "items": {
+       "type": "number"
+      }
+     }
+    }
+   }
+  }
+ }
+}

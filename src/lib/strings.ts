@@ -53,6 +53,7 @@ export const S = {
   quota: {
     left: (n: number, t: number) => `${n} of ${t} stories left`,
     checking: "Stories left today",
+    own: "Using your Sarvam key",
   },
   status: {
     offline: "Offline",
@@ -277,6 +278,7 @@ export const S = {
     wrongType: "Please choose a PDF, PNG or JPEG file.",
     tooBig: "That file is too large. Please keep it under 4 MB.",
     sampleNote: "Page reading is not connected here, so this is our sample page, not yours.",
+    sampleLive: "This is our sample page.",
     waitingRules: "Rules from your page appear here.",
     waitingStage: "Your drill plays here.",
     noRules: "No rules found",
@@ -354,6 +356,8 @@ export const S = {
       "This app does not store your mic audio.",
       "Recent stories stay on this device. They hold the story, its drawings and its voices, never your recording, your answer or your page.",
       "Settings stay on this device too. There are no accounts.",
+      "To avoid paying twice, the server keeps story plans, drawings and generated voices. A safety page is kept as its extracted rules, not as the file.",
+      "If you add your own Sarvam key, it stays in this browser and is sent with each request. The server does not store it.",
     ],
     sample: "In this version no Sarvam product is connected, so nothing is passed on to Sarvam yet.",
   },

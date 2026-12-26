@@ -1,35 +1,70 @@
-import type { z } from "zod";
-import type { BriefResponse } from "@/lib/contracts";
-import { buildStory, matchFixture } from "@/fixtures/stories";
-import { context, readForm, readRemaining, reject, sleep, spendStory } from "@/server/mock";
+import { z } from "zod";
+import { LANG_CODES, type BriefResponse, type Lang } from "@/lib/contracts";
+import { POST as sample } from "@/server/sample/brief";
+import { formBody, Invalid, route } from "@/server/route";
+import { chatJson, decide, dictate, STORY_MODEL } from "@/server/sarvam";
+import { createSession, newStoryId, reserveCredits, reserveStory, storiesLeft, QuotaExhausted } from "@/server/store";
+import { LANG_NAMES, type Session } from "@/server/story";
 
-const UNSUITABLE = /\b(gun|kill|murder|blood|bomb|suicide|nude|sex)\w*\b/i;
+export const maxDuration = 60;
+type Body = z.input<typeof BriefResponse>;
 const MAX_AUDIO = 4 * 1024 * 1024;
+const isLang = (v: string): v is Lang => (LANG_CODES as readonly string[]).includes(v);
 
-export async function POST(req: Request) {
-  const { fixture, sims, attempt } = context(req);
-  if (sims.has("429") && attempt < 1) return reject(429, undefined, { "Retry-After": "3" });
-  if (sims.has("503") && attempt < 1) return reject(503);
-  if (sims.has("503-hard")) return reject(503);
-  if (sims.has("402")) return reject(402);
-  if (sims.has("422")) return reject(422, "text");
-  const form = await readForm(req);
-  const text = String(form?.get("text") ?? "").trim().slice(0, 500);
-  const hint = String(form?.get("hint") ?? "").trim().slice(0, 120);
-  const audio = form?.get("audio");
-  const hasAudio = audio instanceof Blob && audio.size > 0;
-  if (!text && !hasAudio) return reject(422, "text");
-  if (hasAudio && audio.size > MAX_AUDIO) return reject(422, "audio");
-  await sleep(650);
+export function POST(req: Request) {
+  return route(req, sample, async (r, key) => {
+    const form = await formBody(r);
+    let idea = String(form.get("text") ?? "").trim().slice(0, 500);
+    const audio = form.get("audio");
+    const spokenClip = audio instanceof Blob && audio.size > 0 ? audio : null;
+    if (!idea && !spokenClip) throw new Invalid("text");
+    if (spokenClip && spokenClip.size > MAX_AUDIO) throw new Invalid("audio");
+    if (!key.own && (await storiesLeft(r)) <= 0) throw new QuotaExhausted();
 
-  type Body = z.input<typeof BriefResponse>;
-  if (sims.has("unsuitable") || UNSUITABLE.test(text)) return Response.json({ status: "unsuitable" } satisfies Body);
-  if (!fixture && (await readRemaining()) <= 0) return reject(402);
+    let heardLang = "";
+    if (spokenClip) {
+      await reserveCredits(key.own, 0.25);
+      const heard = await dictate(key, spokenClip);
+      idea = heard.text.slice(0, 500);
+      const code = (heard.language ?? "").split("-")[0];
+      heardLang = code === "od" ? "or" : code;
+      if (idea.length < 2) return Response.json({ status: "unheard" } satisfies Body);
+    }
 
-  // Audio cannot be understood here. The client is told a sample stands in.
-  const match = fixture ?? matchFixture(text || hint, "open") ?? "peacock";
-  const { story } = buildStory(match);
-  const remainingStories = fixture ? await readRemaining() : await spendStory();
-  const body: Body = { status: "ok", storyId: story.id, language: story.language, title: story.title, brief: story.brief, remainingStories, sample: !fixture };
-  return Response.json(body);
+    // Suitability (and the language of typed text) before any story credits.
+    await reserveCredits(key.own, 0.01);
+    const answers = await decide(key, "sarvam-prism", idea, {
+      suitable: {
+        type: "noul",
+        instructions:
+          "Is this a suitable idea for an animated story shown to children, families and workers? Workplace hazards, health lessons and everyday dangers taught safely are suitable. Sexual content, graphic violence, self-harm, hate, or instructions for causing harm are not.",
+      },
+      language: {
+        type: "choice",
+        instructions: "Which language is this text in? Romanised Indian languages count as that language.",
+        criteria: Object.fromEntries(LANG_CODES.map((c) => [c, LANG_NAMES[c]])),
+      },
+    });
+    if ((answers.suitable?.noul ?? 0) < 0.5) return Response.json({ status: "unsuitable" } satisfies Body);
+    const guess = answers.language?.choice ?? "en";
+    const language: Lang = isLang(heardLang) ? heardLang : isLang(guess) ? guess : "en";
+
+    await reserveCredits(key.own, 0.03);
+    const head = z.object({ title: z.string().min(1), brief: z.string().min(1) }).parse(
+      await chatJson(key, {
+        model: STORY_MODEL,
+        name: "brief",
+        system: `You name a short storybook. Write a title (at most 6 words) and a one-sentence brief (at most 25 words) of the user's idea, both written in ${LANG_NAMES[language]}. Do not add facts.`,
+        user: idea,
+        schema: { type: "object", additionalProperties: false, required: ["title", "brief"], properties: { title: { type: "string" }, brief: { type: "string" } } },
+        maxTokens: 300,
+      }),
+    );
+
+    const remainingStories = await reserveStory(r, key.own);
+    const storyId = newStoryId();
+    const session: Session = { mode: "open", idea, language, title: head.title.slice(0, 80), brief: head.brief.slice(0, 240) };
+    await createSession(storyId, session);
+    return Response.json({ status: "ok", storyId, language, title: session.title, brief: session.brief, remainingStories, sample: false } satisfies Body);
+  });
 }

@@ -9,3 +9,6 @@ next-env.d.ts
 .vercel
 .shots
 .DS_Store
+!.env.example
+scripts/smoke-report.txt
+scripts/bakeoff/*.json

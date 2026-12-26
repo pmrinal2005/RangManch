@@ -3,10 +3,12 @@
 Speak any story, watch it get drawn, voiced and animated. A character asks a
 question, and your spoken answer changes the ending.
 
-This repository is the **frontend** (spec v2, "Night Stage"). The routes in
-`src/app/api` are stand-ins that answer with four prepared stories. They do not
-understand speech, ideas or uploaded pages, and the interface says so wherever
-it matters.
+The routes in `src/app/api` are live Sarvam pipelines. With no key at all they
+fall back to four prepared sample stories, and the interface says so.
+
+**Keys:** set `SARVAM_API_KEY` on the server, or press the **Add Sarvam key**
+pill at the top of the home page. A visitor's key stays in their browser, is
+forwarded per request, is never stored, and skips the site's daily limits.
 
 ## Screens
 
@@ -24,46 +26,33 @@ How it works, Help, Limitations, Privacy, Settings and Recent stories are dialog
 
 ```
 npm install
+cp .env.example .env.local
 npm run dev
 ```
 
-No environment variables are needed for the interface. Optional ones:
-
 | Variable | Use |
 |---|---|
-| `NEXT_PUBLIC_FEEDBACK_URL` | Feedback form. Defaults to the issues page of the repository |
-| `NEXT_PUBLIC_SITE_URL` | Address used in link previews. On Vercel the production address is used |
-| `DATABASE_URL` | Only for `/api/health`, which nothing in the interface calls |
+| `SARVAM_API_KEY` | Live stories for everyone (3 per IP per day, 60 credits per day) |
+| `DATABASE_URL` | Postgres for sessions, cache and quota. For Supabase use the **transaction pooler** string. Tables are created on first use. Without it, memory is used, which does not work on Vercel |
+| `DRAW_MODEL` | Bake-off winner. Default `sarvam-105b` (**not yet bake-off tested**) |
+| `DRAW_MODE` | `library` if the bake-off gate fails |
+| `STORY_MODEL` | Default `sarvam-105b-conversations` |
+| `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_FEEDBACK_URL` | Optional |
 
-## Connecting the real server
+## Phase 0: smoke test and bake-off
 
-Replace the route files in `src/app/api/*`. Request and response shapes are in
-`src/lib/contracts.ts`; the client checks every response against them, and then
-checks that every id points at something real.
+These need a real key and spend credits.
 
-| Route | Sends | Expects |
-|---|---|---|
-| `status` | nothing | `remainingStories`, `storiesPerDay`, `products`, `sample` |
-| `brief` | form: `audio` or `text`, optional `hint` | `storyId`, `language`, `title`, `brief`, `remainingStories` |
-| `spine` | `storyId`, `language`, `ruleIds` for drills | `story` with `entities[].nameLocal`, `question.safeLabel`, `question.unsafeLabel` |
-| `scenes` | `storyId`, `language`, `part`, and `verdict` for endings | `scenes` |
-| `asset` | `storyId`, `assetId`, `repair` | `asset`: shapes as data, never markup |
-| `clef-check` | form: 256px PNG on white | `ok` |
-| `tts` | `lineId`, `text`, `speaker`, `language` | `audioBase64`, or a `url` under `/audio` |
-| `answer` | form: `audio`, or `choice` for a tapped button | `verdict`: safe, unsafe or unclear, and `heardEnglish` |
-| `translate` | `storyId`, `language`, `sceneIds` | `story`, `scenes` |
-| `extract` | form: `file` | `extraction`: page, blocks and rules. An empty `rules` list is fine |
+```
+node scripts/smoke.mjs                               # under 2 credits
+node scripts/bakeoff/run.mjs --round 1               # prints the estimate only
+node scripts/bakeoff/run.mjs --round 1 --yes         # about 12 credits, worst 22
+node scripts/bakeoff/sheet.mjs                       # blind scoring at localhost:4477
+node scripts/bakeoff/run.mjs --round 2 --finalists <printed by the sheet> --yes
+```
 
-- List a product in `status.products` only when it is really wired in, for
-  example `{ "voice": "Product name" }`. "How it works" shows only that. Keys:
-  `speak story draw voice answer ending`.
-- Return `sample: false` from `status`, `brief` and `extract` to remove the
-  sample notices.
-- `answer` alone decides the verdict. Endings are requested only after it.
-- When an open story ends, the client quietly asks for the other ending too, so
-  a replay can go either way offline. That is two more scenes and their voices.
-- The daily limit is a plain cookie in `src/server/mock.ts`. Enforce the real
-  one on the server.
+Drawings are cached with `approved = false` in `rm_cache`. After reviewing one,
+set `approved = true` so it is never overwritten.
 
 ## Rehearsing states
 
@@ -100,8 +89,8 @@ drills are never saved.
 
 ## Sample voices and fonts
 
-`public/audio` holds the four stories in nine languages. Punjabi and Odia have
-no offline voice, so they play with captions. To record the voices again, see
+`public/audio` is **not committed** to the repository, so showcases currently
+play with captions only. To record the sample voices, see
 the top of `scripts/voice-fixtures.py`. Check the licence of each Piper voice
 before using the recordings commercially.
 
@@ -110,4 +99,6 @@ and are under the SIL Open Font License.
 
 ## Deploying to Vercel
 
-Import the repository; `vercel.json` sets the rest.
+1. Import the repository; `vercel.json` sets the framework, headers and region.
+2. Add `DATABASE_URL` (Supabase pooler) and, optionally, `SARVAM_API_KEY`.
+3. Deploy. Routes that call Sarvam allow up to 60 seconds.

@@ -175,15 +175,23 @@ export class StoryEngine {
     document.addEventListener("click", tapped, true);
     const stop = new AbortController();
     void this.loadStatus(stop.signal);
+    const badKey = () => this.toast("Sarvam rejected the API key. Use the key button on the home page to change it.", "error");
+    window.addEventListener("rm:bad-key", badKey);
     return () => {
       stop.abort();
       unsettle();
+      window.removeEventListener("rm:bad-key", badKey);
       window.removeEventListener("online", online);
       window.removeEventListener("offline", online);
       window.removeEventListener("beforeunload", closing);
       document.removeEventListener("visibilitychange", hidden);
       document.removeEventListener("click", tapped, true);
     };
+  }
+
+  /** Called when the visitor adds or removes their own key. */
+  refreshStatus() {
+    return this.loadStatus(new AbortController().signal);
   }
 
   private async loadStatus(signal: AbortSignal) {
@@ -315,7 +323,8 @@ export class StoryEngine {
   private api(path: string, body: Record<string, unknown> | FormData) {
     const signal = this.session.signal;
     const onBusy = (seconds: number) => this.toast("busy", "info", seconds);
-    return { path, body, opts: { signal, onBusy } };
+    // Live generation takes longer than the sample routes did.
+    return { path, body, opts: { signal, onBusy, timeoutMs: 58_000 } };
   }
 
   /* ---------- composer ---------- */
@@ -459,7 +468,7 @@ export class StoryEngine {
       story,
       mode: story.mode,
       language: story.language,
-      brief: this.state.brief ?? { title: story.title, brief: story.brief, sample: Boolean(this.state.source?.sample) },
+      brief: this.state.brief ?? { title: story.title, brief: story.brief, sample: Boolean(this.state.source?.sample) && this.state.sampleServer },
       assetOrder: order,
       assetStatus: Object.fromEntries(order.map((id) => [id, "queued"])),
       slots: { ...IDLE_SLOTS, "scene-1": "drawing" },

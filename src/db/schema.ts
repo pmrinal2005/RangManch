@@ -1,3 +1,27 @@
-// Keep the schema entrypoint present so models can define tables and run
-// `npx drizzle-kit push` without bootstrapping Drizzle config first.
-export {};
+// The same tables are also created on first use by src/server/store.ts.
+import { boolean, doublePrecision, integer, jsonb, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
+
+export const sessions = pgTable("rm_sessions", {
+  id: text("id").primaryKey(),
+  data: jsonb("data").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const cache = pgTable("rm_cache", {
+  hash: text("hash").primaryKey(),
+  kind: text("kind").notNull(),
+  value: jsonb("value").notNull(),
+  approved: boolean("approved").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const usage = pgTable(
+  "rm_usage",
+  {
+    day: text("day").notNull(),
+    scope: text("scope").notNull(),
+    stories: integer("stories").notNull().default(0),
+    credits: doublePrecision("credits").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.scope] })],
+);

@@ -8,6 +8,7 @@ import { S } from "@/lib/strings";
 import { cx, IconButton } from "../common/Button";
 import { AppLink } from "./AppLink";
 import { BrandMark } from "./BrandMark";
+import { KeyPill } from "./KeyPill";
 
 export const MenuContext = createContext<() => void>(() => undefined);
 
@@ -87,8 +88,9 @@ export function TopNav() {
           {S.brand}
         </AppLink>
         <SectionNav now={now} jump={jump} className="max-md:hidden" pill="top-pill" />
-        <span className="justify-self-end">
+        <span className="flex items-center gap-2 justify-self-end">
           <StatePill compact />
+          <KeyPill />
         </span>
       </div>
       <SectionNav now={now} jump={jump} className="no-bar -mt-1 overflow-x-auto px-3 pb-0.5 md:hidden" pill="top-pill-phone" />

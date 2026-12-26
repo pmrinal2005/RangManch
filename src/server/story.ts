@@ -1,0 +1,440 @@
+/**
+ * Story generation: Call A (frozen spine + entities + scene 1), Call B1
+ * (scenes 2 and 3) and Call B2 (both endings). B1 and B2 may not add entities.
+ */
+import { z } from "zod";
+import {
+  BackdropSchema,
+  EmotionSchema,
+  SceneSchema,
+  StorySchema,
+  type Extraction,
+  type Lang,
+  type Scene,
+  type Slot,
+  type Story,
+  type Verdict,
+} from "@/lib/contracts";
+import { ACTIONS, compilePlacements, RELATIONS, type Body } from "@/lib/story/compile";
+import { rigFor } from "./people";
+import { chatJson, decide, STORY_MODEL, translate, type Key } from "./sarvam";
+import { cacheGet, cachePut, hashOf, patchSession, reserveCredits } from "./store";
+
+const PROMPT_VERSION = "story-v1";
+
+export const LANG_NAMES: Record<Lang, string> = {
+  hi: "Hindi (Devanagari script)",
+  bn: "Bengali (Bengali script)",
+  ta: "Tamil (Tamil script)",
+  te: "Telugu (Telugu script)",
+  mr: "Marathi (Devanagari script)",
+  gu: "Gujarati (Gujarati script)",
+  kn: "Kannada (Kannada script)",
+  ml: "Malayalam (Malayalam script)",
+  pa: "Punjabi (Gurmukhi script)",
+  or: "Odia (Odia script)",
+  en: "English",
+};
+
+const PALETTES = [
+  { primary: "#1F8A8C", secondary: "#F2A03D", accent: "#D9456F", sky: "#FBE3B5", ground: "#E0A868", ink: "#2A1B3D", light: "#FFF8EA" },
+  { primary: "#8A9BC4", secondary: "#F2C14E", accent: "#E4572E", sky: "#BFE3F2", ground: "#5E8C61", ink: "#1D2340", light: "#FDF6E3" },
+  { primary: "#E4483B", secondary: "#F7B538", accent: "#3C7F86", sky: "#CDE9F6", ground: "#D98E5F", ink: "#2B2A3A", light: "#FFFDF5" },
+  { primary: "#4C9A57", secondary: "#F29E4C", accent: "#6C5CE7", sky: "#D7ECFF", ground: "#B98352", ink: "#23212C", light: "#FFFBEF" },
+];
+
+export const STAGE_HEIGHT = { small: 76, medium: 138, large: 215 } as const;
+
+/* ---------- model-facing schemas ---------- */
+
+const text = z.string();
+const Sem = z.object({
+  backdrop: BackdropSchema,
+  actors: z.array(z.object({ id: text, action: z.enum(ACTIONS), mood: EmotionSchema })),
+  relations: z.array(z.object({ a: text, type: z.enum(RELATIONS), b: text })),
+  focus: text,
+  lines: z.array(z.object({ speakerId: text, text: text })),
+  sourcePath: text,
+});
+export type Semantic = z.infer<typeof Sem>;
+
+const EntityPlan = z.object({
+  id: text,
+  kind: z.enum(["human", "creature", "object"]),
+  hero: z.boolean(),
+  size: z.enum(["small", "medium", "large"]),
+  gender: z.enum(["female", "male", "neutral"]),
+  age: z.enum(["adult", "child"]),
+  nameEn: text,
+  nameLocal: text,
+  descriptionEn: text,
+  confusablesEn: z.array(text),
+});
+export type PlannedEntity = z.infer<typeof EntityPlan>;
+
+const Spine = z.object({
+  title: text,
+  brief: text,
+  entities: z.array(EntityPlan),
+  beatsEn: z.array(text),
+  question: z.object({ speakerId: text, text: text, reask: text, safeLabel: text, unsafeLabel: text, questionEn: text, ruleEn: text, sourcePath: text }),
+  endingsEn: z.object({ safe: text, unsafe: text }),
+  scene1: Sem,
+});
+export type SpineData = z.infer<typeof Spine>;
+
+const Middle = z.object({ scenes: z.array(Sem) });
+const Endings = z.object({ safe: z.array(Sem), unsafe: z.array(Sem) });
+export type EndingsData = z.infer<typeof Endings>;
+
+export interface Session {
+  mode: "open" | "drill";
+  idea: string;
+  language: Lang;
+  title: string;
+  brief: string;
+  extraction?: Extraction;
+  consequences?: Record<string, string>;
+  spine?: SpineData;
+  middle?: Semantic[];
+  endings?: EndingsData;
+  i18n?: Partial<Record<Lang, Record<string, string>>>;
+}
+
+/** Strict mode wants plain structure; length and range rules are checked here by zod instead. */
+function strictSchema(schema: z.ZodType): Record<string, unknown> {
+  const clean = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(clean);
+    if (!v || typeof v !== "object") return v;
+    return Object.fromEntries(Object.entries(v).filter(([k]) => k !== "$schema" && k !== "default").map(([k, x]) => [k, clean(x)]));
+  };
+  return clean(z.toJSONSchema(schema)) as Record<string, unknown>;
+}
+
+/** Cache, reserve, call, validate. One retry with a smaller request, then give up. */
+async function generate<T>(key: Key, name: string, schema: z.ZodType<T>, system: string, user: string, check: (v: T) => string | null): Promise<T> {
+  const hash = hashOf(STORY_MODEL, PROMPT_VERSION, { name }, [system, user]);
+  const hit = await cacheGet<T>(hash);
+  if (hit) return hit;
+  let problem = "";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await reserveCredits(key.own, 0.12);
+    try {
+      const raw = await chatJson(key, {
+        model: STORY_MODEL,
+        name,
+        system,
+        user: attempt ? `${user}\n\nYour last answer was rejected: ${problem}. Keep every line short.` : user,
+        schema: strictSchema(schema),
+        maxTokens: 3500,
+        temperature: attempt ? 0.3 : 0.6,
+      });
+      const value = schema.parse(raw);
+      const issue = check(value);
+      if (issue) throw new Error(issue);
+      await cachePut(hash, name, value);
+      return value;
+    } catch (e) {
+      // Errors from the service itself (quota, key, rate) go straight up.
+      if (e && typeof e === "object" && ("status" in e || (e as Error).constructor.name === "QuotaExhausted")) throw e;
+      problem = (e instanceof Error ? e.message : String(e)).slice(0, 300);
+      console.warn(`[rangmanch] ${name} attempt ${attempt + 1} rejected: ${problem}`);
+    }
+  }
+  throw new Error(`${name}: ${problem}`);
+}
+
+function checkScene(s: Semantic, ids: Set<string>): string | null {
+  for (const a of s.actors) if (!ids.has(a.id)) return `unknown actor ${a.id}`;
+  for (const l of s.lines) if (l.speakerId !== "narrator" && !ids.has(l.speakerId)) return `unknown speaker ${l.speakerId}`;
+  if (!s.lines.length || s.lines.length > 3) return "each scene needs 1 to 3 lines";
+  if (s.lines.some((l) => !l.text.trim() || l.text.length > 220)) return "a line is empty or too long";
+  return null;
+}
+
+const base = (lang: Lang) => `You write very short storybook scenes for an animated stage. Audience: children, families and frontline workers. Warm, concrete, never frightening or graphic.
+
+LANGUAGE: every field without "En" in its name that people read or hear (title, brief, nameLocal, text, reask, safeLabel, unsafeLabel) is written directly in ${LANG_NAMES[lang]}. Fields ending in En are English.
+
+SCENES
+- actors: who is on stage (entity ids only). action is one of enter, exit, move_to, jump, fly, shake, grow, spin, idle. mood: neutral, happy, worried, surprised.
+- relations: how actors are arranged, as {a,type,b} with type on, under, inside, beside, behind, above, holding, riding. "a riding b" means a sits on b; "a holding b" means b is in a's hand. Use only relations the scene needs.
+- focus: one entity id, or "wide".
+- backdrop: one of stage, bazaar, slope, fair, rain, home, rooftop, workshop.
+- lines: 1 or 2 per scene, at most 90 characters each. speakerId is an entity id or "narrator".
+- sourcePath: "" unless a rules list is given, then the id of the rule the scene shows.`;
+
+export async function makeSpine(key: Key, session: Session): Promise<SpineData> {
+  const lang = session.language;
+  const rules = session.extraction?.rules ?? [];
+  const system = `${base(lang)}
+
+TASK: plan the whole story, then write scene 1.
+- entities: every person, creature and object that will ever appear, including in both endings. At most 8. Later calls cannot add any.
+- At most 3 with hero=true; 1 or 2 of the heroes appear in scene1. Backdrops are not entities.
+- id: short lowercase English word. descriptionEn: what it looks like, concrete and drawable. confusablesEn: exactly 4 other things a drawing of it could be mistaken for. size: small (hand-held), medium (person-sized), large (vehicle, tree, big animal).
+- beatsEn: exactly 3 one-sentence beats. Beat 3 ends in a clear dilemma.
+- question: a character (speakerId) asks the listener what to do after scene 3. text is the question, reask a gentler second try. safeLabel and unsafeLabel are two short button answers (under 40 characters) of equal tone, neither hinting which is wise. ruleEn states what makes an answer safe.
+- endingsEn: what happens after a safe and after an unsafe answer. The unsafe ending is gentle: a mishap and a lesson, nobody is badly hurt.${
+    rules.length
+      ? `
+
+SAFETY DRILL: use ONLY the facts in the rules below. Do not invent hazards, injuries, numbers or procedures. Each scene follows one rule and names it in sourcePath. If a rule states no consequence, the unsafe ending says only to stop and check the rule.`
+      : ""
+  }`;
+  const user = rules.length
+    ? `Rules from the page (verbatim):\n${rules.map((r) => `${r.id}: ${r.text}${session.consequences?.[r.id] ? ` [stated consequence: ${session.consequences[r.id]}]` : " [no consequence stated]"}`).join("\n")}`
+    : `The idea, in the speaker's own words:\n${session.idea}`;
+
+  const spine = await generate(key, "spine", Spine, system, user, (v) => {
+    const ids = new Set(v.entities.map((e) => e.id));
+    if (!v.entities.length || v.entities.length > 8) return "1 to 8 entities";
+    if (ids.size !== v.entities.length || ids.has("narrator")) return "entity ids must be unique";
+    if (v.entities.some((e) => !/^[a-z0-9][a-z0-9-]{0,30}$/i.test(e.id))) return "ids must be short plain words";
+    const heroes = v.entities.filter((e) => e.hero).map((e) => e.id);
+    if (!heroes.length || heroes.length > 3) return "1 to 3 heroes";
+    const first = v.scene1.actors.filter((a) => heroes.includes(a.id)).length;
+    if (first < 1 || first > 2) return "scene1 needs 1 or 2 heroes";
+    if (v.entities.some((e) => e.kind !== "human" && e.confusablesEn.length < 4)) return "4 confusables for each entity";
+    if (!ids.has(v.question.speakerId)) return "question.speakerId is not an entity";
+    return checkScene(v.scene1, ids);
+  });
+  return spine;
+}
+
+const frozen = (s: SpineData) =>
+  JSON.stringify({ entities: s.entities.map((e) => ({ id: e.id, name: e.nameLocal, kind: e.kind })), beatsEn: s.beatsEn, question: s.question, endingsEn: s.endingsEn, scene1: s.scene1 });
+
+const inflight = new Map<string, Promise<unknown>>();
+function once<T>(k: string, job: () => Promise<T>): Promise<T> {
+  let p = inflight.get(k) as Promise<T> | undefined;
+  if (!p) {
+    p = job().finally(() => inflight.delete(k));
+    inflight.set(k, p);
+  }
+  return p;
+}
+
+export function middleScenes(key: Key, id: string, session: Session): Promise<Semantic[]> {
+  if (session.middle) return Promise.resolve(session.middle);
+  return once(`b1:${id}`, async () => {
+    const spine = session.spine!;
+    const ids = new Set(spine.entities.map((e) => e.id));
+    const out = await generate(
+      key,
+      "middle",
+      Middle,
+      `${base(session.language)}\n\nTASK: write scenes 2 and 3 (exactly 2 scenes) following the frozen plan. Do not add entities. Scene 3 leads into the question but does not ask or answer it.`,
+      frozen(spine),
+      (v) => (v.scenes.length !== 2 ? "exactly 2 scenes" : (v.scenes.map((s) => checkScene(s, ids)).find(Boolean) ?? null)),
+    );
+    if (session.mode === "drill") await checkAgainstSource(key, session, out.scenes);
+    await patchSession(id, { middle: out.scenes });
+    return out.scenes;
+  });
+}
+
+export function endingScenes(key: Key, id: string, session: Session): Promise<EndingsData> {
+  if (session.endings) return Promise.resolve(session.endings);
+  return once(`b2:${id}`, async () => {
+    const spine = session.spine!;
+    const ids = new Set(spine.entities.map((e) => e.id));
+    const out = await generate(
+      key,
+      "endings",
+      Endings,
+      `${base(session.language)}\n\nTASK: write both endings following the frozen plan: "safe" is exactly 2 scenes, "unsafe" is exactly 2 scenes. Do not add entities. Do not contradict the question or ruleEn.`,
+      frozen(spine),
+      (v) => (v.safe.length !== 2 || v.unsafe.length !== 2 ? "2 scenes per ending" : ([...v.safe, ...v.unsafe].map((s) => checkScene(s, ids)).find(Boolean) ?? null)),
+    );
+    if (session.mode === "drill") {
+      await checkAgainstSource(key, session, out);
+      stopAndCheck(session, out, STOP_LINE[session.language]);
+    }
+    await patchSession(id, { endings: out });
+    return out;
+  });
+}
+
+/** Drill: Prism compares each line with the extracted words; unsupported lines become the rule itself. */
+export async function checkAgainstSource(key: Key, session: Session, data: Semantic[] | EndingsData): Promise<void> {
+  const rules = session.extraction?.rules ?? [];
+  if (!rules.length) return;
+  const scenes = Array.isArray(data) ? data : [...data.safe, ...data.unsafe];
+  const lines = scenes.flatMap((s) => s.lines.map((line) => ({ line, scene: s })));
+  await reserveCredits(key.own, 0.02);
+  const answers = await decide(
+    key,
+    "sarvam-prism",
+    { rules_verbatim: rules.map((r) => ({ id: r.id, text: r.text, consequence: session.consequences?.[r.id] ?? "" })) },
+    Object.fromEntries(
+      lines.map((l, i) => [`l${i}`, { type: "noul" as const, instructions: `Is this line free of any hazard, injury, number or procedure that the rules do not state? Stories and greetings are fine. Line: ${l.line.text}` }]),
+    ),
+  );
+  lines.forEach(({ line, scene }, i) => {
+    if ((answers[`l${i}`]?.noul ?? 0) >= 0.5) return;
+    const rule = rules.find((r) => r.id === scene.sourcePath) ?? rules[0];
+    line.text = rule.text.slice(0, 220);
+    line.speakerId = "narrator";
+  });
+}
+
+/* ---------- from plan to the client's contract ---------- */
+
+const clip = (s: string, n: number) => (s.trim().length > n ? `${s.trim().slice(0, n - 1)}…` : s.trim() || "-");
+
+/** Every string people read or hear, keyed, in the story's own language. */
+function baseStrings(session: Session): Record<string, string> {
+  const spine = session.spine!;
+  const out: Record<string, string> = {
+    title: spine.title || session.title,
+    brief: spine.brief || session.brief,
+    q: spine.question.text,
+    re: spine.question.reask,
+    safeLabel: spine.question.safeLabel,
+    unsafeLabel: spine.question.unsafeLabel,
+  };
+  for (const e of spine.entities) out[`name:${e.id}`] = e.nameLocal;
+  for (const [id, s] of Object.entries(semanticScenes(session))) s.lines.forEach((l, i) => (out[`${id}${"abcdef"[i]}`] = l.text));
+  return out;
+}
+
+export function semanticScenes(session: Session): Record<string, Semantic> {
+  const out: Record<string, Semantic> = {};
+  if (session.spine) out.s1 = session.spine.scene1;
+  session.middle?.forEach((s, i) => (out[`s${i + 2}`] = s));
+  for (const v of ["safe", "unsafe"] as const) session.endings?.[v].forEach((s, i) => (out[`${v}${i + 1}`] = s));
+  return out;
+}
+
+/** Strings in `lang`, translating with Sarvam Translate only what is missing. */
+export async function stringsIn(key: Key, id: string, session: Session, lang: Lang, wanted?: (k: string) => boolean): Promise<Record<string, string>> {
+  const source = baseStrings(session);
+  if (lang === session.language) return source;
+  const have = { ...(session.i18n?.[lang] ?? {}) };
+  const missing = Object.keys(source).filter((k) => !have[k] && (!wanted || wanted(k)));
+  for (let i = 0; i < missing.length; i += 4) {
+    await Promise.all(
+      missing.slice(i, i + 4).map(async (k) => {
+        const input = source[k];
+        const hash = hashOf("sarvam-translate:v1", "t1", [session.language, lang], input);
+        let done = await cacheGet<string>(hash);
+        if (!done) {
+          await reserveCredits(key.own, Math.max(0.01, (input.length * 2) / 1000));
+          done = await translate(key, input, session.language, lang);
+          await cachePut(hash, "translate", done);
+        }
+        have[k] = done;
+      }),
+    );
+  }
+  session.i18n = { ...session.i18n, [lang]: have };
+  if (missing.length) await patchSession(id, { i18n: session.i18n });
+  return { ...source, ...have };
+}
+
+export function toStory(id: string, session: Session, lang: Lang, t: Record<string, string>): Story {
+  const spine = session.spine!;
+  const seed = [...id].reduce((n, c) => n + c.charCodeAt(0), 0);
+  return StorySchema.parse({
+    id,
+    mode: session.mode,
+    language: lang,
+    title: clip(t.title, 80),
+    brief: clip(t.brief, 240),
+    palette: PALETTES[seed % PALETTES.length],
+    entities: spine.entities.map((e) => ({ id: e.id, name: clip(e.nameEn, 60), nameLocal: clip(t[`name:${e.id}`] ?? e.nameLocal, 60), assetId: e.id, hero: e.hero })),
+    question: {
+      asker: spine.question.speakerId,
+      lineId: "q",
+      text: clip(t.q, 200),
+      reaskId: "re",
+      reask: clip(t.re, 200),
+      safeLabel: clip(t.safeLabel, 60),
+      unsafeLabel: clip(t.unsafeLabel, 60),
+    },
+  });
+}
+
+export function bodiesOf(spine: SpineData): Record<string, Body> {
+  return Object.fromEntries(
+    spine.entities.map((e) => {
+      if (e.kind === "human") {
+        const rig = rigFor(e);
+        return [e.id, { w: rig.w, h: rig.h, stageH: e.age === "child" ? 160 : 205 }];
+      }
+      return [e.id, { w: 100, h: 100, stageH: STAGE_HEIGHT[e.size] }];
+    }),
+  );
+}
+
+const SLOT_OF: Record<string, Slot> = { s1: "scene-1", s2: "scene-2", s3: "scene-3", safe1: "ending-1", safe2: "ending-2", unsafe1: "ending-1", unsafe2: "ending-2" };
+
+export function toScene(session: Session, sceneId: string, t: Record<string, string>): Scene {
+  const spine = session.spine!;
+  if (sceneId === "q") return questionScene(session, t);
+  const s = semanticScenes(session)[sceneId];
+  const ids = new Set(spine.entities.map((e) => e.id));
+  // Whoever speaks is on stage.
+  const actors = [...s.actors];
+  for (const l of s.lines) if (ids.has(l.speakerId) && !actors.some((a) => a.id === l.speakerId)) actors.push({ id: l.speakerId, action: "idle", mood: "neutral" });
+  const rules = session.extraction?.rules ?? [];
+  const rule = rules.length ? (rules.find((r) => r.id === s.sourcePath) ?? rules[0]) : undefined;
+  const noConsequence = Boolean(rule && sceneId.startsWith("unsafe") && !session.consequences?.[rule.id]);
+  return SceneSchema.parse({
+    id: sceneId,
+    slot: SLOT_OF[sceneId],
+    backdrop: s.backdrop,
+    place: compilePlacements(actors, s.relations, bodiesOf(spine), s.focus),
+    focus: ids.has(s.focus) && actors.some((a) => a.id === s.focus) ? s.focus : undefined,
+    lines: s.lines.map((l, i) => {
+      const lineId = `${sceneId}${"abcdef"[i]}`;
+      return { id: lineId, who: l.speakerId, text: clip(t[lineId] ?? l.text, 240), emotion: actors.find((a) => a.id === l.speakerId)?.mood ?? "neutral" };
+    }),
+    sourcePath: rule?.id,
+    noConsequence,
+  });
+}
+
+function questionScene(session: Session, t: Record<string, string>): Scene {
+  const spine = session.spine!;
+  const asker = spine.question.speakerId;
+  const last = session.middle?.[1] ?? spine.scene1;
+  const others = last.actors.filter((a) => a.id !== asker).slice(0, 2);
+  return SceneSchema.parse({
+    id: "q",
+    slot: "question",
+    backdrop: last.backdrop,
+    focus: asker,
+    place: compilePlacements([{ id: asker, action: "idle", mood: "neutral" }, ...others.map((a) => ({ ...a, action: "idle" as const, mood: "worried" as const }))], [], bodiesOf(spine), asker),
+    lines: [{ id: "q", who: asker, text: clip(t.q, 200), emotion: "neutral" }],
+    sourcePath: session.extraction?.rules.length ? (session.extraction.rules.find((r) => r.id === spine.question.sourcePath) ?? session.extraction.rules[0]).id : undefined,
+  });
+}
+
+/** Drill with no stated consequence: we do not invent one. */
+export function stopAndCheck(session: Session, endings: EndingsData, stopLine: string): void {
+  const rules = session.extraction?.rules ?? [];
+  if (!rules.length) return;
+  endings.unsafe.forEach((s, i) => {
+    const rule = rules.find((r) => r.id === s.sourcePath) ?? rules[0];
+    if (session.consequences?.[rule.id]) return;
+    s.lines = [{ speakerId: "narrator", text: i === 0 ? stopLine : rule.text.slice(0, 220) }];
+  });
+}
+
+export const STOP_LINE: Record<Lang, string> = {
+  en: "Stop, check the rule.",
+  hi: "रुकिए, नियम देखिए।",
+  bn: "থামুন, নিয়মটি দেখুন।",
+  ta: "நில்லுங்கள், விதியைப் பாருங்கள்.",
+  te: "ఆగండి, నియమాన్ని చూడండి.",
+  mr: "थांबा, नियम तपासा.",
+  gu: "રોકાઓ, નિયમ તપાસો.",
+  kn: "ನಿಲ್ಲಿ, ನಿಯಮವನ್ನು ನೋಡಿ.",
+  ml: "നിൽക്കൂ, നിയമം നോക്കൂ.",
+  pa: "ਰੁਕੋ, ਨਿਯਮ ਦੇਖੋ।",
+  or: "ରହନ୍ତୁ, ନିୟମ ଦେଖନ୍ତୁ।",
+};
+
+export const verdictIds = (v: Verdict) => [`${v}1`, `${v}2`];

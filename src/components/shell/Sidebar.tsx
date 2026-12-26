@@ -1,4 +1,5 @@
 "use client";
+import { useHasApiKey } from "@/lib/hooks/useHasApiKey";
 import { CircleHelp, Clapperboard, Home, Info, MessageSquare, PanelLeftClose, PanelLeftOpen, Settings, ShieldCheck, type LucideIcon } from "lucide-react";
 import { motion } from "motion/react";
 import { usePathname } from "next/navigation";
@@ -33,9 +34,10 @@ function Inner({ icon: Icon, label, active, pill, isNew }: { icon: LucideIcon; l
 }
 
 function Quota({ slim }: { slim: boolean }) {
-  const { remaining, perDay } = useApp();
-  const left = remaining ?? 0;
-  const text = remaining === null ? S.quota.checking : S.quota.left(remaining, perDay);
+  const { remaining, perDay, sampleServer } = useApp();
+  const ownKey = useHasApiKey() && !sampleServer;
+  const left = ownKey ? perDay : (remaining ?? 0);
+  const text = ownKey ? S.quota.own : remaining === null ? S.quota.checking : S.quota.left(remaining, perDay);
   if (slim) {
     const turn = 2 * Math.PI * 15;
     return (
@@ -46,7 +48,7 @@ function Quota({ slim }: { slim: boolean }) {
             <circle cx="18" cy="18" r="15" fill="none" stroke="var(--accent)" strokeWidth="3" strokeLinecap="round" strokeDasharray={`${(turn * left) / perDay} ${turn}`} opacity={left ? 1 : 0} />
           </svg>
           <span aria-hidden className="absolute text-meta font-bold">
-            {remaining ?? "–"}
+            {ownKey ? "∞" : (remaining ?? "–")}
           </span>
         </span>
       </Tip>

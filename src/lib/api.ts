@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { getApiKey } from "./storage/apiKey";
 
 /** Small client calls only. Every response is checked before it is used. */
 export type ApiErrorKind = "busy" | "quota" | "bad-request" | "unavailable" | "network" | "bad-response" | "aborted";
@@ -84,7 +85,7 @@ export async function call<T extends z.ZodType>(
       res = await fetch(`/api/${path}${devQuery()}`, {
         method: "POST",
         body: payload,
-        headers: { ...(isForm ? {} : { "content-type": "application/json" }), "x-attempt": String(attempt) },
+        headers: { ...(isForm ? {} : { "content-type": "application/json" }), "x-attempt": String(attempt), ...(getApiKey() ? { "x-sarvam-key": getApiKey() } : {}) },
         signal: timer.signal,
         cache: "no-store",
       });
@@ -106,6 +107,10 @@ export async function call<T extends z.ZodType>(
       continue;
     }
     if (res.status === 402) throw new ApiError("quota", path);
+    if (res.status === 403) {
+      if (typeof window !== "undefined") window.dispatchEvent(new Event("rm:bad-key"));
+      throw new ApiError("unavailable", path, "key rejected");
+    }
     if (res.status === 422 || res.status === 400) {
       let field = "unknown";
       try {

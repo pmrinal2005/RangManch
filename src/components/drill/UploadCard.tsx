@@ -2,6 +2,7 @@
 import { FileUp, Info, RotateCcw, Trash2 } from "lucide-react";
 import { useState, type DragEvent } from "react";
 import type { Extraction } from "@/lib/contracts";
+import { useApp } from "@/lib/state/engine";
 import { S } from "@/lib/strings";
 import { ACCEPTED_TYPES } from "@/lib/upload";
 import { Button, buttonStyle, cx } from "../common/Button";
@@ -54,6 +55,7 @@ export function UploadCard({
   onSample: () => void;
   onRemove: () => void;
 }) {
+  const { sampleServer } = useApp();
   const [over, setOver] = useState(false);
   const icon = { size: 18, strokeWidth: 1.75, "aria-hidden": true } as const;
 
@@ -81,7 +83,7 @@ export function UploadCard({
         {extraction?.sample && !reading && (
           <p className="mt-3 flex gap-2 text-meta text-text-2">
             <Info size={16} strokeWidth={1.75} aria-hidden className="mt-px shrink-0" />
-            {S.drill.sampleNote}
+            {sampleServer ? S.drill.sampleNote : S.drill.sampleLive}
           </p>
         )}
         <div className="mt-3 grid grid-cols-2 gap-2">

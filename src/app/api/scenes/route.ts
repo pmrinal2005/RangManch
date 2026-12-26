@@ -1,27 +1,38 @@
+import { after } from "next/server";
 import { z } from "zod";
 import { LangSchema, SlotSchema, VerdictSchema } from "@/lib/contracts";
-import { buildStory, isFixtureId } from "@/fixtures/stories";
-import { context, readJson, reject, sleep } from "@/server/mock";
+import { POST as sample } from "@/server/sample/scenes";
+import { Invalid, jsonBody, route } from "@/server/route";
+import { getSession } from "@/server/store";
+import { endingScenes, middleScenes, stringsIn, toScene, type Session } from "@/server/story";
 
-const Body = z.object({
-  storyId: z.string(),
-  language: LangSchema.nullable(),
-  part: SlotSchema,
-  /** Needed for endings: which answer they follow. */
-  verdict: VerdictSchema.optional(),
-});
+export const maxDuration = 60;
+const Body = z.object({ storyId: z.string().max(60), language: LangSchema.nullable(), part: SlotSchema, verdict: VerdictSchema.optional() });
 
-export async function POST(req: Request) {
-  const { sims } = context(req);
-  const body = Body.safeParse(await readJson(req));
-  if (!body.success) return reject(422, body.error.issues[0]?.path.join("."));
-  const { storyId, language, part, verdict } = body.data;
-  if (!isFixtureId(storyId)) return reject(422, "storyId");
-  // Endings are only handed over once an answer exists, so they cannot leak.
-  const ending = part.startsWith("ending");
-  if (ending && !verdict) return reject(422, "verdict");
-  await sleep(sims.has("slow-scene") && part === "scene-2" ? 19_000 : 350);
-  const all = Object.values(buildStory(storyId, language ?? undefined).scenes).filter((s) => s.slot === part);
-  if (!ending) return Response.json({ scenes: all });
-  return Response.json({ scenes: all.filter((s) => s.id.startsWith(verdict as string)) });
+export function POST(req: Request) {
+  return route(req, sample, async (r, key) => {
+    const { storyId, language, part, verdict } = await jsonBody(r, Body);
+    const session = await getSession<Session & { verdict?: string }>(storyId);
+    if (!session?.spine) throw new Invalid("storyId");
+    const lang = language ?? session.language;
+    let sceneId: string;
+    if (part.startsWith("ending")) {
+      // Endings are only handed over once an answer exists, so they cannot leak.
+      if (!verdict) throw new Invalid("verdict");
+      if (!session.verdict) throw new Invalid("verdict");
+      if (!session.middle) session.middle = await middleScenes(key, storyId, session);
+      session.endings = await endingScenes(key, storyId, session);
+      sceneId = `${verdict}${part.slice(-1)}`;
+    } else if (part === "scene-1") {
+      sceneId = "s1";
+      // B1 and B2 start now, in parallel; both follow only the frozen spine.
+      after(() => Promise.allSettled([middleScenes(key, storyId, session), endingScenes(key, storyId, session)]));
+    } else {
+      session.middle = await middleScenes(key, storyId, session);
+      sceneId = part === "question" ? "q" : `s${part.slice(-1)}`;
+    }
+    const prefix = sceneId === "q" ? ["q", "re"] : [sceneId];
+    const strings = await stringsIn(key, storyId, session, lang, (k) => prefix.some((p) => k.startsWith(p)));
+    return Response.json({ scenes: [toScene(session, sceneId, strings)] });
+  });
 }

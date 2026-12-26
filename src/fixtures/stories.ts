@@ -208,10 +208,10 @@ export function matchFixture(idea: string, mode: Mode): FixtureId | null {
   return FIXTURE_IDS.find((id) => SPECS[id].mode === mode && SPECS[id].match.test(idea)) ?? null;
 }
 
-/** Punjabi and Odia have no recorded voice yet, so they play with captions. */
-const UNVOICED: Lang[] = ["pa", "or"];
+/** Recorded with Bulbul v4 Flash (scripts/record-showcases.mjs). Others play with captions. */
+const VOICED: Lang[] = ["hi", "en", "ta", "bn", "mr"];
 export function audioUrl(id: FixtureId, lang: Lang, lineId: string): string | null {
-  return UNVOICED.includes(lang) ? null : `/audio/${id}/${lang}/${lineId}.mp3`;
+  return !VOICED.includes(lang) ? null : `/audio/${id}/${lang}/${lineId}.mp3`;
 }
 
 /** The sample page behind the drill. Boxes are fractions of the page. */

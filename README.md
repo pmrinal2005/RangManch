@@ -34,7 +34,7 @@ npm run dev
 |---|---|
 | `SARVAM_API_KEY` | Live stories for everyone (3 per IP per day, 60 credits per day) |
 | `DATABASE_URL` | Postgres for sessions, cache and quota. For Supabase use the **transaction pooler** string. Tables are created on first use. Without it, memory is used, which does not work on Vercel |
-| `DRAW_MODEL` | Bake-off winner. Default `sarvam-105b` (**not yet bake-off tested**) |
+| `DRAW_MODEL` | Default `deepseekv4.1-flash-1214`, the bake-off winner (8 of 10) |
 | `DRAW_MODE` | `library` if the bake-off gate fails |
 | `STORY_MODEL` | Default `sarvam-105b-conversations` |
 | `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_FEEDBACK_URL` | Optional |
@@ -79,7 +79,7 @@ Timings are logged to the console with the prefix `[rangmanch]`.
 - `src/lib/state/engine.ts`: requests, audio, loading order and controls.
 - `src/lib/storage`: settings (localStorage) and recent stories (IndexedDB).
 - `src/fixtures/showcases.ts`: the showcase manifest.
-- `scripts/voice-fixtures.py`: records the sample voices offline with Piper.
+- `scripts/record-showcases.mjs`: records the showcase voices with Bulbul.
 
 ## What stays on the device
 
@@ -89,10 +89,9 @@ drills are never saved.
 
 ## Sample voices and fonts
 
-`public/audio` is **not committed** to the repository, so showcases currently
-play with captions only. To record the sample voices, see
-the top of `scripts/voice-fixtures.py`. Check the licence of each Piper voice
-before using the recordings commercially.
+The showcases are recorded with Bulbul v4 Flash in Hindi, English, Tamil,
+Bengali and Marathi (`public/audio`, committed). Other languages play with
+captions. `node scripts/record-showcases.mjs --yes` records any missing lines.
 
 Fonts (Urbanist, Noto Sans) come from the `@fontsource-variable` npm packages
 and are under the SIL Open Font License.
@@ -100,5 +99,13 @@ and are under the SIL Open Font License.
 ## Deploying to Vercel
 
 1. Import the repository; `vercel.json` sets the framework, headers and region.
-2. Add `DATABASE_URL` (Supabase pooler) and, optionally, `SARVAM_API_KEY`.
-3. Deploy. Routes that call Sarvam allow up to 60 seconds.
+2. Add **both** `DATABASE_URL` (Supabase **transaction pooler** string) and
+   `SARVAM_API_KEY`, then redeploy. Without `DATABASE_URL` the deployment only
+   plays sample stories, even if a key is set.
+3. Check `/api/health` returns `{"ok":true}` and `POST /api/status` with `{}`
+   returns `"sample":false`.
+
+## Browser test
+
+`node scripts/e2e-ui.mjs <url> [spoken.wav ...]` plays 10 stories through the UI
+on a phone-sized screen (needs Playwright; see the top of the file).

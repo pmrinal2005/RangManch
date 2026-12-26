@@ -495,7 +495,11 @@ export class StoryEngine {
     };
 
     const requestedAt = performance.now();
-    const heroJobs = heroes.map((h) => this.fetchAsset(h.assetId, story, true, signal));
+    // The curtain waits for the first drawing of each hero only. The blind test
+    // and any repair carry on behind it; a late repair shows in later scenes.
+    const heroJobs = heroes.map(
+      (h) => new Promise<void>((drawn) => void this.fetchAsset(h.assetId, story, true, signal, drawn).finally(drawn)),
+    );
     const props = order.filter((id) => !heroes.some((h) => h.assetId === id));
     // Two at a time keeps the queue honest: queued means nobody asked yet.
     const lane = async (ids: string[]) => {
@@ -519,7 +523,8 @@ export class StoryEngine {
     if (signal.aborted) return;
     // Let the last hero finish drawing itself before the curtain.
     const lastArrival = Math.max(0, ...Object.values(this.timeline.arrivals).filter((v) => v > 0));
-    const left = lastArrival ? lastArrival + SKETCH_MS * 0.8 - this.player.now() : 0;
+    // The voice starts while the last strokes are still going on.
+    const left = lastArrival ? lastArrival + SKETCH_MS * 0.35 - this.player.now() : 0;
     if (left > 0 && !this.reduced) await delay(left, signal);
     this.mark("curtain");
     this.lastTry = null;
@@ -541,7 +546,7 @@ export class StoryEngine {
     return isDrawable(prepared) ? prepared : null;
   }
 
-  private async fetchAsset(id: string, story: Story, hero: boolean, signal: AbortSignal) {
+  private async fetchAsset(id: string, story: Story, hero: boolean, signal: AbortSignal, onDrawn?: () => void) {
     this.setAsset(id, "drawing");
     let prepared: PreparedAsset | null = null;
     for (let attempt = 0; attempt < 2 && !prepared; attempt++) {
@@ -558,6 +563,7 @@ export class StoryEngine {
       return;
     }
     this.arrive(id, prepared);
+    onDrawn?.();
     if (!hero || prepared.asset.reviewed) {
       this.setAsset(id, "ready");
       return;

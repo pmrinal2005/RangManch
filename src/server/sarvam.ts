@@ -8,8 +8,8 @@
 const BASE = process.env.SARVAM_BASE_URL || "https://api.sarvam.ai";
 
 export const STORY_MODEL = process.env.STORY_MODEL || "sarvam-105b-conversations";
-/** Set to the bake-off winner. The default has NOT been through the bake-off yet. */
-export const DRAW_MODEL = process.env.DRAW_MODEL || "sarvam-105b";
+/** Bake-off winner with the two-example prompt: 8 of 10 recognised (docs/PHASE_REPORT.md). */
+export const DRAW_MODEL = process.env.DRAW_MODEL || "deepseekv4.1-flash-1214";
 export const TTS_MODEL = "bulbul:v4-flash";
 
 export interface Key {
@@ -35,8 +35,8 @@ export class SarvamError extends Error {
   }
 }
 
-/* At most four calls in flight per server instance; the rest wait in line. */
-const MAX_PARALLEL = 4;
+/* At most eight calls in flight per server instance, so a voice line is not stuck behind drawings. 429 is retried. */
+const MAX_PARALLEL = 8;
 let active = 0;
 const queue: (() => void)[] = [];
 async function slot<T>(job: () => Promise<T>): Promise<T> {
@@ -106,17 +106,35 @@ export class Truncated extends Error {}
 
 export async function chatJson(
   key: Key,
-  opts: { model: string; system: string; user: string; schema: Record<string, unknown>; name: string; maxTokens: number; temperature?: number },
+  opts: {
+    model: string;
+    system: string;
+    user: string;
+    schema: Record<string, unknown>;
+    name: string;
+    maxTokens: number;
+    temperature?: number;
+    /**
+     * "object" asks for plain JSON with the schema written into the prompt. Under
+     * a strict json_schema, sarvam-105b-conversations often loops on whitespace
+     * until max_tokens (measured: 1 spine in 12 finished). The caller validates.
+     */
+    format?: "strict" | "object";
+  },
 ): Promise<unknown> {
+  const loose = opts.format === "object";
+  const system = loose
+    ? `${opts.system}\n\nOUTPUT: one minified JSON object on a single line, with no line breaks or indentation. It must match this JSON Schema exactly:\n${JSON.stringify(opts.schema)}`
+    : opts.system;
   const body = {
     model: opts.model,
     messages: [
-      { role: "system", content: opts.system },
+      { role: "system", content: system },
       { role: "user", content: opts.user },
     ],
     max_tokens: opts.model.startsWith("glm") ? 8000 : opts.maxTokens,
     temperature: opts.temperature ?? 0.4,
-    response_format: { type: "json_schema", json_schema: { name: opts.name, strict: true, schema: opts.schema } },
+    response_format: loose ? { type: "json_object" } : { type: "json_schema", json_schema: { name: opts.name, strict: true, schema: opts.schema } },
     ...reasoningFor(opts.model),
   };
   const res = (await sfetch(key, "/v2/chat/completions", { json: body, timeoutMs: 45_000 })) as {

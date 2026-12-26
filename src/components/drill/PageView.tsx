@@ -41,6 +41,9 @@ export function PageView({ extraction, image, active, className }: { extraction:
 
 /** Only the part of the page inside one box. */
 export function PageCrop({ extraction, image, box }: { extraction: Extraction; image?: string | null; box: PageBox }) {
+  // Without the real picture, a crop of a read page would only be the extracted
+  // text again, cut to a box it was never set in. The sample page is its text.
+  if (!image && !extraction.sample) return null;
   const pad = 0.012;
   const x = Math.max(0, box[0] - pad);
   const y = Math.max(0, box[1] - pad);

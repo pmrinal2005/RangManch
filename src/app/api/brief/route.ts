@@ -58,6 +58,7 @@ export function POST(req: Request) {
         user: idea,
         schema: { type: "object", additionalProperties: false, required: ["title", "brief"], properties: { title: { type: "string" }, brief: { type: "string" } } },
         maxTokens: 300,
+        format: "object",
       }),
     );
 

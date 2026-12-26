@@ -63,7 +63,8 @@ function shape(raw: Record<string, unknown>): Shape {
 
 export function toAsset(raw: unknown, id: string, name: string): Asset {
   const r = (raw ?? {}) as Record<string, unknown>;
-  const list = Array.isArray(r.parts) ? (r.parts as Record<string, unknown>[]) : bad("no parts");
+  // A part with nothing in it draws nothing, so it is dropped rather than failing the drawing.
+  const list = Array.isArray(r.parts) ? (r.parts as Record<string, unknown>[]).filter((p) => !(Array.isArray(p?.shapes) && !p.shapes.length)) : bad("no parts");
   if (!list.length || list.length > DRAW_PROMPT_LIMITS.parts) bad("part count");
   let total = 0;
   const parts: Part[] = list.map((p, i) => {

@@ -3,6 +3,7 @@ import { ChevronLeft } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { ApiError, call } from "@/lib/api";
 import { ExtractResponse, type Extraction } from "@/lib/contracts";
+import { pdfPageUrl } from "@/lib/pdfPage";
 import { engine, useApp } from "@/lib/state/engine";
 import { isAsking } from "@/lib/state/machine";
 import { S } from "@/lib/strings";
@@ -85,7 +86,14 @@ export default function DrillScreen() {
       if (file.size > MAX_PAGE_BYTES) return setProblem(S.drill.tooBig);
       const form = new FormData();
       form.set("file", file, file.name);
-      void read(form, { name: file.name, url: file.type.startsWith("image/") ? URL.createObjectURL(file) : null });
+      const shown: PagePreview = { name: file.name, url: file.type.startsWith("image/") ? URL.createObjectURL(file) : null };
+      void read(form, shown);
+      if (file.type === "application/pdf") {
+        // Fill the picture in when it is ready, unless the page has been replaced meanwhile.
+        void pdfPageUrl(file).then((url) => {
+          if (url) setPreview((now) => (now === shown ? { ...shown, url } : now));
+        });
+      }
     },
     [read],
   );

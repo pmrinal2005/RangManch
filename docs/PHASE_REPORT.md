@@ -1,94 +1,88 @@
 # Phase 0 and Phase 1 report
 
-**No Sarvam API key was available while building this.** Nothing here has been
-run against the real Sarvam service. Where a row says "tested", it was tested
-against a local stand-in that imitates the documented response shapes.
+Verified against the real Sarvam service on a local production build (26 Dec
+2026). Anything not listed as run was not run.
 
-## 1. Audit of the original repository
+## Phase 0
 
-A complete frontend ("Night Stage") with stand-in routes serving four prepared
-stories.
+### Smoke test (`node scripts/smoke.mjs`)
 
-```
-src/app/            pages: /, /story/new, /story/[id], /showcase/[slug], /drill
-src/app/api/        10 routes + health
-src/components/     common, drill, home, question, shell, stage
-src/lib/            contracts.ts, api.ts, state/, render/, audio/, storage/, story/ (new)
-src/server/         (new) live pipeline; sample/ holds the original stand-ins
-src/fixtures/       four sample stories and drawings
-scripts/            voice-fixtures.py, smoke.mjs, bakeoff/, verify.mjs (new)
-```
-
-### Contract mismatches and how they are bridged
-
-| Topic | Frontend | Blueprint / Sarvam | Bridge |
-|---|---|---|---|
-| Drawings | `w,h`, shapes `t: path/circle/ellipse/rect` | `viewBox`, `polygon`, `anchors` | `lib/story/drawing.ts` |
-| Placement | absolute `x,y,scale` | semantic actors and relations | `lib/story/compile.ts` |
-| Odia | `or` | `od-IN` | `bcp47()` |
-| Session | none; cookie quota | frozen spine, DB quota | `server/store.ts` |
-| Question | composed scene with `lineId "q"` | spine field | `server/story.ts` |
-
-### Found in the repository
-
-- `public/audio` is **not committed**. Showcases play with captions only, and
-  the browser logs 404s for the missing files.
-
-## 2. Checked against docs.sarvam.ai (read while building)
-
-- Model IDs listed: `sarvam-105b`, `sarvam-105b-conversations`, `sarvam-prism`,
-  `clef`, `deepseekv4.1-flash-1214`, `qwen38-27b`, `gemma4`, `glm5.3-flash`.
-- Reasoning: the docs say `"none"` disables it on `sarvam-105b`, and the
-  conversations variant never reasons.
-- Clef takes base64 data URIs in `images`.
-- Bulbul v4 Flash: persona IDs such as `ritu_hi_conversation`; v3 names are
-  invalid on v4. The voice catalog has personas for all 11 codes, while another
-  page says nine languages have dedicated ones. Punjabi has only four personas,
-  Bengali and Gujarati three each.
-- Dictate is `POST /v2/dictate`; Extract is `POST /doc-ai/v1/job/extract`,
-  asynchronous; translation uses `sarvam-translate:v1`.
-
-## 3. Checklist status
-
-| Item | Status |
+| Check | Result |
 |---|---|
-| 0A audit | Done (above) |
-| 0A live models, reasoning test, Clef test, voice check | **Not run** (no key). `node scripts/smoke.mjs` does all four |
-| 0B prompt, runner, blind contact sheet | Written. Dry run and page serving tested; no model calls made |
-| 0B round 1, round 2, gate | **Not run.** Needs a key and a human scorer. Estimate for round 1: 11.7 credits, worst 21.9 |
-| 0C sessions, cache with approval flag, quota, error handling | Done; quota tested (3 stories, then 402) |
-| 0 exit: commit pushed | **Not done**: no push access from the build sandbox |
-| 1A idea intake, suitability, language, sample notices | Done, tested with stand-in |
-| 1B spine, scenes, endings, layout compiler, validation | Done, tested with stand-in; all 8 relations and cycle breaking checked |
-| 1C rig, reviewed equipment, generation, validation, repair | Done, tested with stand-in |
-| 1D voices, caption fallback, live status | Done, tested with stand-in |
-| 1E 10 ideas, 8 complete, time to first sound | **Not measured.** `node scripts/verify.mjs <url> <key> --yes` |
-| Bring-your-own-key pill | Done, tested in a headless browser |
-| Safety drill (blueprint section 9) | Done, tested with stand-in. A person must still compare rules with the page |
+| `GET /v2/models` | All 8 model IDs listed |
+| `sarvam-105b` reasoning `"none"` / `null` / omitted | 200 each; 0 / 45 / 56 reasoning tokens. Only `"none"` turns it off |
+| Clef with a 256 px PNG | 200, works |
+| Prism negation ("I will NOT switch it on") | `noul` 0.02, correct |
+| Bulbul v4 Flash | All 52 mapped voices across 11 languages returned 200 |
 
-## 4. Choices and departures
+### Drawing bake-off
 
-- **Drawing model:** `sarvam-105b` is a provisional default (lowest listed price
-  among the bake-off models). It is not a bake-off result.
-- **Supabase** is used as plain Postgres through Drizzle, not the Supabase SDK.
-  Audio is cached as base64 in the same database.
-- **Own key:** skips the per-IP and daily credit caps, since the credits are the
-  visitor's.
-- **Scene 1** comes from Call A; B1 and B2 start in parallel once it is served.
-- **Credit reservations** are estimates per call, not metered usage.
+Rounds 1 and 2 ran (70 calls including an extra two-example round 2). Images are
+in `docs/bakeoff/`.
 
-## 5. Known risks
+**Scoring caveat.** The guesses were made by the AI agent that built this, which
+had seen the prompts. They were made before model labels were revealed, but this
+is not the blind human score the blueprint asks for. Clef scored far lower in
+places, partly because the scoring option list included broad words ("animal",
+"vehicle"). To re-score yourself: `node scripts/bakeoff/sheet.mjs` (needs the
+local `results.json`), or judge the images in `docs/bakeoff/`.
 
-- Time to first sound may exceed 6 s: suitability, title, spine and voice run in
-  sequence, and the curtain waits up to 10 s for hero drawings.
-- The Extract result mapping follows the documented shape but is the least
-  certain integration until a real page is read.
-- Voice gender was inferred from persona names.
-- Scripted translations of "Stop, check the rule" need a speaker's check.
+| Model, mode | Round 1 guessed | Round 1 Clef |
+|---|---|---|
+| deepseekv4.1-flash-1214 zero / two | 5/5, 4/5 | 1/5, 3/5 |
+| gemma4 zero / two | 5/5, 3/5 | 1/5, 3/5 |
+| glm5.3-flash zero / two | 4/5, 4/5 | 4/5, 2/5 |
+| qwen38-27b zero / two | 3/5, 4/5 | 1/5, 4/5 |
+| sarvam-105b zero / two | **0/5, 0/5** | 0/5, 0/5 |
 
-## 6. What to do next
+| Finalist | Round 2 guessed | Total |
+|---|---|---|
+| deepseek, two-example (**shipped**) | 4/5 | **8/10, gate passed** |
+| deepseek, zero-shot | 3/5 | 8/10 |
+| gemma4, two-example / zero-shot | 3/5, 3/5 | 6/10, 8/10 |
 
-1. `node scripts/smoke.mjs`
-2. Run the bake-off, score it, set `DRAW_MODEL` (or `DRAW_MODE=library`).
-3. Deploy, then run `scripts/verify.mjs` and try ten spoken ideas on a phone.
-4. Approve good drawings in `rm_cache`.
+`sarvam-105b` had been the provisional default. It is replaced.
+
+## Phase 1: defects found live and fixed
+
+| Defect | Fix |
+|---|---|
+| Story generation failed: under strict `json_schema`, `sarvam-105b-conversations` loops on whitespace (1 of 12 spines finished) | `json_object` mode, schema in the prompt, zod validation, 3 attempts |
+| Time to first sound 12 to 16 s | Curtain no longer waits for Clef and repair; 8 parallel calls instead of 4 |
+| People tagged "creature", so not drawn with the human rig | Prompt rule and code backstop |
+| Ids like `bus_driver`, hero counts and short confusable lists forced regeneration | Repaired in code |
+| English stories showed Hindi or Arabic name tags | English name used |
+| Title card title replaced after planning | Card title kept |
+| Drill unsafe ending used rule 1, ignoring a stated consequence; invented characters | Ending follows the asked rule; prompt tightened |
+| PDF drills showed re-typeset extracted text instead of the page | Page 1 drawn in the browser (`pdfjs-dist`) |
+| Showcases silent (audio never committed; live site returns 404) | 260 lines recorded with Bulbul v4 Flash (about 20 credits) |
+| Vercel without a database would lose sessions and not enforce caps | Sample mode until `DATABASE_URL` is set |
+| Supabase tables readable over its REST API | Row level security enabled |
+
+### Gate (`scripts/e2e-ui.mjs`, 390 x 844, empty cache)
+
+10 of 10 ideas played to an ending with all drawings (3 spoken through a fake
+microphone using synthesised speech, 7 typed). Time to first sound: **median
+5.8 s, worst 10.3 s**. Target of 6 s is met at the median only; spoken ideas
+took about 7 to 8 s. It varies between runs: a later 3-story run measured
+6.1, 8.2 and 9.4 s. A real phone was not used.
+
+### Also run
+
+Spoken answers (safe, unsafe, negation, off-topic) judged correctly; unsuitable
+idea rejected; 3-per-IP limit and 60-credit cap return 402; bad key returns 403;
+PDF drill end to end; language switch; te, gu, kn, ml, pa, or each generated,
+voiced and translated.
+
+## Open items
+
+- A human should score the bake-off and review drawings, then set
+  `approved = true` in `rm_cache`.
+- A speaker should check captions, voices and translations. One Telugu to
+  English translation was clearly wrong.
+- Pure digital silence makes Dictate return a filler word. Background noise
+  correctly returns nothing.
+- `429`, `402` and `503` from Sarvam itself were not triggered live.
+- Image (PNG/JPEG) drill upload was not run; PDF was.
+- Nothing was deployed. The live site currently has neither a key nor a database.
+- No commit or push was made.

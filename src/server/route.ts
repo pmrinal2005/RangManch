@@ -36,7 +36,11 @@ async function storyIdOf(req: Request): Promise<unknown> {
 }
 
 export async function route(req: Request, sample: (req: Request) => Promise<Response>, live: (req: Request, key: Key) => Promise<Response>): Promise<Response> {
-  const key = keyFrom(req);
+  // On Vercel, memory is not shared between instances: without a database a story
+  // would be lost mid-way and the daily caps would not hold. Play samples instead.
+  const noStore = Boolean(process.env.VERCEL) && !process.env.DATABASE_URL;
+  if (noStore && keyFrom(req)) console.warn("[rangmanch] DATABASE_URL is not set, so live stories are off.");
+  const key = noStore ? null : keyFrom(req);
   const q = new URL(req.url).searchParams;
   if (!key || q.has("fixture") || q.has("sim") || isFixtureId(await storyIdOf(req))) return sample(req);
   try {

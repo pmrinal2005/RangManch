@@ -16,6 +16,11 @@ const DDL = [
   `create table if not exists rm_sessions (id text primary key, data jsonb not null, created_at timestamptz not null default now())`,
   `create table if not exists rm_cache (hash text primary key, kind text not null, value jsonb not null, approved boolean not null default false, created_at timestamptz not null default now())`,
   `create table if not exists rm_usage (day text not null, scope text not null, stories integer not null default 0, credits double precision not null default 0, primary key (day, scope))`,
+  // Supabase serves public tables over its REST API. The app connects as the
+  // owner, which row level security does not restrict; everyone else gets nothing.
+  `alter table rm_sessions enable row level security`,
+  `alter table rm_cache enable row level security`,
+  `alter table rm_usage enable row level security`,
 ];
 
 /** Creates the tables on first use, so a fresh Supabase project needs no manual step. */

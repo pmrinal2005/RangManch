@@ -3,18 +3,19 @@ import { within } from "./api";
 import type { Lang } from "./contracts";
 
 /**
- * All fonts are self-hosted. Each Indic face declares its unicode-range, so a
- * browser downloads a script only when that script is on screen (or when the
- * canvas asks for it through loadStageFont).
+ * All fonts are self-hosted: the files come from the @fontsource-variable npm
+ * packages, so no binaries live in this repository. Each Indic face declares
+ * its unicode-range, so a browser downloads a script only when that script is
+ * on screen (or when the canvas asks for it through loadStageFont).
  */
 const urbanist = localFont({
-  src: "../fonts/urbanist.woff2",
+  src: "../../node_modules/@fontsource-variable/urbanist/files/urbanist-latin-wght-normal.woff2",
   weight: "400 700",
   display: "swap",
   variable: "--font-urbanist",
 });
 const devanagari = localFont({
-  src: "../fonts/noto-devanagari.woff2",
+  src: "../../node_modules/@fontsource-variable/noto-sans-devanagari/files/noto-sans-devanagari-devanagari-wght-normal.woff2",
   weight: "400 700",
   display: "swap",
   preload: false,
@@ -23,7 +24,7 @@ const devanagari = localFont({
   declarations: [{ prop: "unicode-range", value: "U+0900-097F,U+1CD0-1CF9,U+200C-200D,U+20B9,U+25CC,U+A8E0-A8FF" }],
 });
 const bengali = localFont({
-  src: "../fonts/noto-bengali.woff2",
+  src: "../../node_modules/@fontsource-variable/noto-sans-bengali/files/noto-sans-bengali-bengali-wght-normal.woff2",
   weight: "400 700",
   display: "swap",
   preload: false,
@@ -32,7 +33,7 @@ const bengali = localFont({
   declarations: [{ prop: "unicode-range", value: "U+0964-0965,U+0980-09FE,U+200C-200D,U+25CC" }],
 });
 const tamil = localFont({
-  src: "../fonts/noto-tamil.woff2",
+  src: "../../node_modules/@fontsource-variable/noto-sans-tamil/files/noto-sans-tamil-tamil-wght-normal.woff2",
   weight: "400 700",
   display: "swap",
   preload: false,
@@ -41,7 +42,7 @@ const tamil = localFont({
   declarations: [{ prop: "unicode-range", value: "U+0964-0965,U+0B82-0BFA,U+200C-200D,U+25CC" }],
 });
 const telugu = localFont({
-  src: "../fonts/noto-telugu.woff2",
+  src: "../../node_modules/@fontsource-variable/noto-sans-telugu/files/noto-sans-telugu-telugu-wght-normal.woff2",
   weight: "400 700",
   display: "swap",
   preload: false,
@@ -50,7 +51,7 @@ const telugu = localFont({
   declarations: [{ prop: "unicode-range", value: "U+0964-0965,U+0C00-0C7F,U+200C-200D,U+25CC" }],
 });
 const gujarati = localFont({
-  src: "../fonts/noto-gujarati.woff2",
+  src: "../../node_modules/@fontsource-variable/noto-sans-gujarati/files/noto-sans-gujarati-gujarati-wght-normal.woff2",
   weight: "400 700",
   display: "swap",
   preload: false,
@@ -59,7 +60,7 @@ const gujarati = localFont({
   declarations: [{ prop: "unicode-range", value: "U+0964-0965,U+0A80-0AFF,U+200C-200D,U+25CC" }],
 });
 const kannada = localFont({
-  src: "../fonts/noto-kannada.woff2",
+  src: "../../node_modules/@fontsource-variable/noto-sans-kannada/files/noto-sans-kannada-kannada-wght-normal.woff2",
   weight: "400 700",
   display: "swap",
   preload: false,
@@ -68,7 +69,7 @@ const kannada = localFont({
   declarations: [{ prop: "unicode-range", value: "U+0964-0965,U+0C80-0CF3,U+200C-200D,U+25CC" }],
 });
 const malayalam = localFont({
-  src: "../fonts/noto-malayalam.woff2",
+  src: "../../node_modules/@fontsource-variable/noto-sans-malayalam/files/noto-sans-malayalam-malayalam-wght-normal.woff2",
   weight: "400 700",
   display: "swap",
   preload: false,
@@ -77,7 +78,7 @@ const malayalam = localFont({
   declarations: [{ prop: "unicode-range", value: "U+0964-0965,U+0D00-0D7F,U+200C-200D,U+25CC" }],
 });
 const gurmukhi = localFont({
-  src: "../fonts/noto-gurmukhi.woff2",
+  src: "../../node_modules/@fontsource-variable/noto-sans-gurmukhi/files/noto-sans-gurmukhi-gurmukhi-wght-normal.woff2",
   weight: "400 700",
   display: "swap",
   preload: false,
@@ -86,7 +87,7 @@ const gurmukhi = localFont({
   declarations: [{ prop: "unicode-range", value: "U+0964-0965,U+0A01-0A76,U+200C-200D,U+25CC" }],
 });
 const oriya = localFont({
-  src: "../fonts/noto-oriya.woff2",
+  src: "../../node_modules/@fontsource-variable/noto-sans-oriya/files/noto-sans-oriya-oriya-wght-normal.woff2",
   weight: "400 700",
   display: "swap",
   preload: false,

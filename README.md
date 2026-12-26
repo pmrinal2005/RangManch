@@ -47,7 +47,8 @@ Timings are logged to the console with the prefix `[rangmanch]`.
 - `src/fixtures`: sample stories, drawings and the sample page.
 - `scripts/voice-fixtures.py`: records the sample voices offline with Piper.
 
-Fonts (Urbanist, Noto Sans) are under the SIL Open Font License. Check the
+Fonts (Urbanist, Noto Sans) come from the `@fontsource-variable` npm packages
+and are under the SIL Open Font License. Check the
 licence of each Piper voice before using the sample recordings commercially.
 
 ## Deploying to Vercel

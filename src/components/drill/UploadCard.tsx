@@ -2,8 +2,9 @@
 import { FileUp, Info, RotateCcw, Trash2 } from "lucide-react";
 import { useState, type DragEvent } from "react";
 import type { Extraction } from "@/lib/contracts";
+import { LANG_CODES } from "@/lib/contracts";
 import { useApp } from "@/lib/state/engine";
-import { S } from "@/lib/strings";
+import { LANGUAGE_NAMES, S } from "@/lib/strings";
 import { ACCEPTED_TYPES } from "@/lib/upload";
 import { Button, buttonStyle, cx } from "../common/Button";
 import { PageView } from "./PageView";
@@ -40,6 +41,8 @@ export function UploadCard({
   active,
   problem,
   blocked,
+  language,
+  onLanguage,
   onFile,
   onSample,
   onRemove,
@@ -54,6 +57,9 @@ export function UploadCard({
   onFile: (file: File) => void;
   onSample: () => void;
   onRemove: () => void;
+  /** "" means let the reader work it out. */
+  language: string;
+  onLanguage: (language: string) => void;
 }) {
   const { sampleServer } = useApp();
   const [over, setOver] = useState(false);
@@ -123,6 +129,17 @@ export function UploadCard({
         <p className="text-[17px] font-bold leading-6">{S.drill.drop}</p>
         <p className="mt-0.5 text-meta text-text-2">{S.drill.types}</p>
       </div>
+      <label className="grid w-full gap-1 text-left text-meta text-text-2">
+        {S.drill.pageLang}
+        <select value={language} onChange={(e) => onLanguage(e.target.value)} className={cx("min-h-11 rounded-btn border border-line-strong bg-surface-1 px-3 text-body text-text")}>
+          <option value="">{S.drill.pageLangAuto}</option>
+          {LANG_CODES.map((code) => (
+            <option key={code} value={code}>
+              {LANGUAGE_NAMES[code].native}
+            </option>
+          ))}
+        </select>
+      </label>
       <label className={buttonStyle("primary", cx("w-full", RING, blocked ? "pointer-events-none opacity-50" : "cursor-pointer"))}>
         {S.drill.choose}
         <FileField disabled={Boolean(blocked)} onFile={onFile} />

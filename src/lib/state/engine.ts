@@ -4,6 +4,7 @@ import { SAMPLE_PAGE } from "@/fixtures/stories";
 import { ApiError, call, delay, within } from "../api";
 import { StagePlayer, type Clip } from "../audio/player";
 import {
+  LANG_CODES,
   AnswerResponse,
   AssetResponse,
   BriefResponse,
@@ -549,7 +550,9 @@ export class StoryEngine {
   private async fetchAsset(id: string, story: Story, hero: boolean, signal: AbortSignal, onDrawn?: () => void) {
     this.setAsset(id, "drawing");
     let prepared: PreparedAsset | null = null;
+    let repaired = false;
     for (let attempt = 0; attempt < 2 && !prepared; attempt++) {
+      repaired = attempt > 0;
       if (attempt) this.setAsset(id, "repairing");
       try {
         prepared = await this.requestAsset(id, story, attempt > 0);
@@ -574,6 +577,11 @@ export class StoryEngine {
       return;
     }
     if (signal.aborted) return;
+    // One repair per drawing. If it has been used, the drawing stays as it is.
+    if (repaired) {
+      this.setAsset(id, "ready");
+      return;
+    }
     this.setAsset(id, "repairing");
     try {
       const fixed = await this.requestAsset(id, story, true);
@@ -839,6 +847,8 @@ export class StoryEngine {
     if ("choice" in reply) this.patch({ chosen: reply.choice });
     try {
       const pause = delay(700, signal);
+      // If the request fails first, the story may be torn down while this is still pending.
+      pause.catch(() => undefined);
       let result: Answer;
       if (this.still) {
         if (!("choice" in reply)) throw new ApiError("bad-request", "answer", "audio");
@@ -875,6 +885,14 @@ export class StoryEngine {
     } catch (e) {
       if (signal.aborted) return;
       this.stopThinking();
+      if (e instanceof ApiError && e.kind === "quota") {
+        // Speech costs credits, buttons do not. Only a missing ending ends the story.
+        if ("audio" in reply) {
+          this.flow("JUDGE_FAILED", { chosen: null, answer: null, voiceOff: true });
+          this.toast(S.composer.voiceUsedUp);
+        } else this.showcaseMode();
+        return;
+      }
       this.flow("JUDGE_FAILED", { chosen: null, answer: null });
       if (this.still) this.toast(S.toast.endingMissing);
       else this.explain(e);
@@ -1081,8 +1099,14 @@ export class StoryEngine {
       if (this.state.phase === "done") this.flow("TO_ENDING");
       else if (this.state.phase === "answering") this.flow("TO_QUESTION");
       this.enter(this.state.slot);
-    } catch {
+    } catch (e) {
       if (signal.aborted) return;
+      // The story carries on in the language it is already in.
+      if (e instanceof ApiError && e.kind === "quota") {
+        this.patch({ translating: null, exhausted: true, remaining: 0 });
+        this.toast(S.composer.usedUp);
+        return;
+      }
       this.patch({ translating: null });
       this.toast(S.toast.translate, "error");
     }
@@ -1108,6 +1132,8 @@ export class StoryEngine {
   async preloadShowcases(list: Showcase[]) {
     const net = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
     if (net?.saveData) return;
+    // Switching language with the network off needs that script's font already here.
+    await Promise.all(LANG_CODES.map((lang) => loadStageFont(lang, list[0] ? showcaseIn(list[0], lang).story.title : "")));
     for (const s of list) await Promise.all(Object.values(s.audio).map((url) => (url ? this.file(url) : null)));
   }
 
@@ -1211,8 +1237,7 @@ export class StoryEngine {
     if (this.session.signal.aborted || (e instanceof ApiError && e.kind === "aborted")) return;
     if (!(e instanceof ApiError)) console.warn("[rangmanch] story stopped:", e);
     if (e instanceof ApiError && e.kind === "quota") {
-      this.sendHome(null);
-      this.patch({ exhausted: true, remaining: 0 });
+      this.showcaseMode();
       return;
     }
     this.explain(e);
@@ -1225,6 +1250,13 @@ export class StoryEngine {
     this.session = new AbortController();
     // The stage stays lit behind the message.
     this.patch({ error: true, holding: false });
+  }
+
+  /** No credits left: go home, where the showcases still play and the composer says why. */
+  showcaseMode() {
+    this.sendHome(null);
+    this.patch({ exhausted: true, remaining: 0 });
+    this.toast(S.composer.usedUp);
   }
 
   private mark(what: string) {

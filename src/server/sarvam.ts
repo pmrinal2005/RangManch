@@ -203,8 +203,14 @@ export async function dictate(key: Key, audio: Blob): Promise<{ text: string; la
   return { text: text.trim(), language: res.language_code ?? null };
 }
 
+/** Trimmed, at most 64 characters each, no repeats (ignoring case), at most 50. */
 export function cleanKeyterms(terms: string[]): string[] {
-  return [...new Set(terms.map((t) => t.trim().slice(0, 64)).filter(Boolean))].slice(0, 50);
+  const seen = new Map<string, string>();
+  for (const t of terms) {
+    const term = t.trim().slice(0, 64).trim();
+    if (term && !seen.has(term.toLowerCase())) seen.set(term.toLowerCase(), term);
+  }
+  return [...seen.values()].slice(0, 50);
 }
 
 export async function transcribeToEnglish(key: Key, audio: Blob, keyterms: string[]): Promise<string> {
@@ -224,9 +230,9 @@ export async function transcribeToEnglish(key: Key, audio: Blob, keyterms: strin
   return (res.transcript ?? "").trim();
 }
 
-export async function translate(key: Key, input: string, from: string, to: string): Promise<string> {
+export async function translate(key: Key, input: string, from: string, to: string, model: "sarvam-translate:v1" | "mayura:v1" = "sarvam-translate:v1"): Promise<string> {
   const res = (await sfetch(key, "/translate", {
-    json: { input: input.slice(0, 2000), source_language_code: bcp47(from), target_language_code: bcp47(to), model: "sarvam-translate:v1" },
+    json: { input: input.slice(0, model === "mayura:v1" ? 1000 : 2000), source_language_code: bcp47(from), target_language_code: bcp47(to), model },
   })) as { translated_text?: string };
   if (!res.translated_text) throw new SarvamError(502, "no translation");
   return res.translated_text;

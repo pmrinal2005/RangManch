@@ -5,7 +5,7 @@ export const sessions = pgTable("rm_sessions", {
   id: text("id").primaryKey(),
   data: jsonb("data").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}).enableRLS();
 
 export const cache = pgTable("rm_cache", {
   hash: text("hash").primaryKey(),
@@ -13,7 +13,7 @@ export const cache = pgTable("rm_cache", {
   value: jsonb("value").notNull(),
   approved: boolean("approved").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}).enableRLS();
 
 export const usage = pgTable(
   "rm_usage",
@@ -24,4 +24,4 @@ export const usage = pgTable(
     credits: doublePrecision("credits").notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.day, t.scope] })],
-);
+).enableRLS();

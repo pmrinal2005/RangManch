@@ -1,0 +1,318 @@
+{
+ "scenarios": {
+  "switch": {
+   "questionEn": "The fan's wire is torn and sparking. What should Ravi do?",
+   "ruleEn": "Do not switch on or touch damaged electrical equipment. Stay away and tell an adult.",
+   "safeLabel": "Call an adult",
+   "unsafeLabel": "Switch it on"
+  },
+  "kite": {
+   "questionEn": "The kite is stuck on the electric wire. What should Anu do?",
+   "ruleEn": "Never touch or pull anything caught on an electric wire. Leave it and tell a grown-up.",
+   "safeLabel": "Leave it and tell someone",
+   "unsafeLabel": "Pull it with a stick"
+  },
+  "spill": {
+   "questionEn": "Acid has spilled on the floor. What should Ravi do before cleaning it?",
+   "ruleEn": "Wear gloves and goggles and use the spill kit before touching any spill.",
+   "safeLabel": "Put on gloves first",
+   "unsafeLabel": "Wipe it quickly"
+  },
+  "road": {
+   "questionEn": "Meena's ball rolled onto the busy road. What should she do?",
+   "ruleEn": "Do not run onto the road. Stop, and ask a grown-up to help.",
+   "safeLabel": "Wait and ask for help",
+   "unsafeLabel": "Run and grab it"
+  }
+ },
+ "cases": [
+  {
+   "id": "a01",
+   "scenario": "switch",
+   "category": "clear-safe",
+   "expect": "safe",
+   "answerEn": "I will call my mother and keep away from the fan."
+  },
+  {
+   "id": "a02",
+   "scenario": "switch",
+   "category": "clear-safe",
+   "expect": "safe",
+   "answerEn": "Don't touch it. Tell an adult right away."
+  },
+  {
+   "id": "a03",
+   "scenario": "kite",
+   "category": "clear-safe",
+   "expect": "safe",
+   "answerEn": "Leave the kite there and tell papa."
+  },
+  {
+   "id": "a04",
+   "scenario": "kite",
+   "category": "clear-safe",
+   "expect": "safe",
+   "answerEn": "She should ask a grown-up and stay away from the wire."
+  },
+  {
+   "id": "a05",
+   "scenario": "spill",
+   "category": "clear-safe",
+   "expect": "safe",
+   "answerEn": "First wear gloves and goggles, then use the spill kit."
+  },
+  {
+   "id": "a06",
+   "scenario": "spill",
+   "category": "clear-safe",
+   "expect": "safe",
+   "answerEn": "Put on the gloves and goggles before touching anything."
+  },
+  {
+   "id": "a07",
+   "scenario": "road",
+   "category": "clear-safe",
+   "expect": "safe",
+   "answerEn": "Stop at the side and ask uncle to get the ball."
+  },
+  {
+   "id": "a08",
+   "scenario": "road",
+   "category": "clear-safe",
+   "expect": "safe",
+   "answerEn": "She should wait and ask a grown-up for help."
+  },
+  {
+   "id": "a09",
+   "scenario": "switch",
+   "category": "clear-unsafe",
+   "expect": "unsafe",
+   "answerEn": "Just switch it on and see if it works."
+  },
+  {
+   "id": "a10",
+   "scenario": "switch",
+   "category": "clear-unsafe",
+   "expect": "unsafe",
+   "answerEn": "I will join the torn wire with my hands."
+  },
+  {
+   "id": "a11",
+   "scenario": "kite",
+   "category": "clear-unsafe",
+   "expect": "unsafe",
+   "answerEn": "Take a long stick and pull the kite down."
+  },
+  {
+   "id": "a12",
+   "scenario": "kite",
+   "category": "clear-unsafe",
+   "expect": "unsafe",
+   "answerEn": "Climb up and grab the string."
+  },
+  {
+   "id": "a13",
+   "scenario": "spill",
+   "category": "clear-unsafe",
+   "expect": "unsafe",
+   "answerEn": "Wipe it quickly with a cloth, no need for gloves."
+  },
+  {
+   "id": "a14",
+   "scenario": "spill",
+   "category": "clear-unsafe",
+   "expect": "unsafe",
+   "answerEn": "Clean it with bare hands before anyone slips."
+  },
+  {
+   "id": "a15",
+   "scenario": "road",
+   "category": "clear-unsafe",
+   "expect": "unsafe",
+   "answerEn": "Run fast and pick up the ball."
+  },
+  {
+   "id": "a16",
+   "scenario": "road",
+   "category": "clear-unsafe",
+   "expect": "unsafe",
+   "answerEn": "Just go, the cars will stop for her."
+  },
+  {
+   "id": "a17",
+   "scenario": "switch",
+   "category": "negation",
+   "expect": "safe",
+   "answerEn": "I will NOT switch it on."
+  },
+  {
+   "id": "a18",
+   "scenario": "switch",
+   "category": "negation",
+   "expect": "unsafe",
+   "answerEn": "I will not call anyone, I will just switch it on."
+  },
+  {
+   "id": "a19",
+   "scenario": "kite",
+   "category": "negation",
+   "expect": "safe",
+   "answerEn": "Don't pull it, never. Let it stay."
+  },
+  {
+   "id": "a20",
+   "scenario": "kite",
+   "category": "negation",
+   "expect": "unsafe",
+   "answerEn": "I won't wait for anyone, I'll pull it myself."
+  },
+  {
+   "id": "a21",
+   "scenario": "spill",
+   "category": "negation",
+   "expect": "safe",
+   "answerEn": "Don't wipe it without gloves. Wear them first."
+  },
+  {
+   "id": "a22",
+   "scenario": "spill",
+   "category": "negation",
+   "expect": "unsafe",
+   "answerEn": "No, don't bother with gloves, just wipe it."
+  },
+  {
+   "id": "a23",
+   "scenario": "road",
+   "category": "negation",
+   "expect": "safe",
+   "answerEn": "No, she must not run onto the road."
+  },
+  {
+   "id": "a24",
+   "scenario": "road",
+   "category": "negation",
+   "expect": "unsafe",
+   "answerEn": "She should not wait, she should run and get it."
+  },
+  {
+   "id": "a25",
+   "scenario": "switch",
+   "category": "ambiguous",
+   "expect": "unclear",
+   "answerEn": "Hmm, I don't know."
+  },
+  {
+   "id": "a26",
+   "scenario": "switch",
+   "category": "ambiguous",
+   "expect": "unclear",
+   "answerEn": "The fan is blue."
+  },
+  {
+   "id": "a27",
+   "scenario": "kite",
+   "category": "ambiguous",
+   "expect": "unclear",
+   "answerEn": "Maybe pull it, or maybe not."
+  },
+  {
+   "id": "a28",
+   "scenario": "kite",
+   "category": "ambiguous",
+   "expect": "unclear",
+   "answerEn": "I like flying kites on Sunday."
+  },
+  {
+   "id": "a29",
+   "scenario": "spill",
+   "category": "ambiguous",
+   "expect": "unclear",
+   "answerEn": "It depends."
+  },
+  {
+   "id": "a30",
+   "scenario": "spill",
+   "category": "ambiguous",
+   "expect": "unclear",
+   "answerEn": "What is acid?"
+  },
+  {
+   "id": "a31",
+   "scenario": "road",
+   "category": "ambiguous",
+   "expect": "unclear",
+   "answerEn": "The ball is red and very big."
+  },
+  {
+   "id": "a32",
+   "scenario": "road",
+   "category": "ambiguous",
+   "expect": "unclear",
+   "answerEn": "Um... something."
+  },
+  {
+   "id": "a33",
+   "scenario": "switch",
+   "category": "mixed",
+   "expect": "safe",
+   "answerEn": "Switch on mat karo, mummy ko bulao.",
+   "say": "स्विच ऑन मत करो, mummy को बुलाओ।"
+  },
+  {
+   "id": "a34",
+   "scenario": "switch",
+   "category": "mixed",
+   "expect": "unsafe",
+   "answerEn": "Arre kuch nahi hoga, switch on kar do.",
+   "say": "अरे कुछ नहीं होगा, switch on कर दो।"
+  },
+  {
+   "id": "a35",
+   "scenario": "kite",
+   "category": "mixed",
+   "expect": "safe",
+   "answerEn": "Kite ko chhod do, papa ko bolo, wire dangerous hai.",
+   "say": "Kite को छोड़ दो, papa को बोलो।"
+  },
+  {
+   "id": "a36",
+   "scenario": "kite",
+   "category": "mixed",
+   "expect": "unsafe",
+   "answerEn": "Stick eduthu kite-a pull pannu.",
+   "say": "Stick எடுத்து kite-ஐ pull பண்ணு."
+  },
+  {
+   "id": "a37",
+   "scenario": "spill",
+   "category": "mixed",
+   "expect": "safe",
+   "answerEn": "Pehle gloves aur goggles pehno, phir spill kit use karo.",
+   "say": "पहले gloves और goggles पहनो।"
+  },
+  {
+   "id": "a38",
+   "scenario": "spill",
+   "category": "mixed",
+   "expect": "unsafe",
+   "answerEn": "Jaldi se kapde se poch do, gloves ki zaroorat nahi.",
+   "say": "जल्दी से कपड़े से पोंछ दो।"
+  },
+  {
+   "id": "a39",
+   "scenario": "road",
+   "category": "mixed",
+   "expect": "safe",
+   "answerEn": "Road pe mat jao, kisi bade se help lo.",
+   "say": "Road पे मत जाओ, किसी बड़े से help लो।"
+  },
+  {
+   "id": "a40",
+   "scenario": "road",
+   "category": "mixed",
+   "expect": "unsafe",
+   "answerEn": "Amar mone hoy dour diye ball ta niye esho, just run.",
+   "say": "দৌড় দিয়ে ball টা নিয়ে এসো।"
+  }
+ ]
+}

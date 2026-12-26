@@ -1,12 +1,17 @@
 // Records the four showcases with Bulbul v4 Flash into public/audio, once.
 // The app then plays them with no API calls. Existing files are skipped.
-//   node scripts/record-showcases.mjs --yes      (about 25 credits)
+// Commit public/audio afterwards, or the deployed showcases are silent.
+//   node scripts/record-showcases.mjs --check         lists what is missing (free)
+//   node scripts/record-showcases.mjs --yes           hi en ta bn mr (about 25 credits)
+//   node scripts/record-showcases.mjs --all --yes     all eleven languages (about 45 credits)
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { importTs, sarvam } from "./lib.mjs";
 
-/** Keep in step with VOICED in src/fixtures/stories.ts. */
-const LANGS = ["hi", "en", "ta", "bn", "mr"];
+/** The app reads this list, so a language is only offered as voiced once it is recorded. */
+const VOICED_FILE = "src/fixtures/voiced.json";
+const ALL = ["hi", "en", "ta", "bn", "mr", "te", "gu", "kn", "ml", "pa", "or"];
+const LANGS = process.argv.includes("--all") ? ALL : JSON.parse(readFileSync(VOICED_FILE, "utf8"));
 // Which line each voice reads: N narrator, M man, W woman.
 const CAST = {
   peacock: { N: "s1a s2a unsafe1a", M: "s1b s3a q re safe1a unsafe2a", W: "s2b s3b safe2a unsafe1b" },
@@ -32,6 +37,11 @@ for (const [story, cast] of Object.entries(CAST)) {
     }
   }
 }
+if (process.argv.includes("--check")) {
+  for (const job of jobs) console.log(job.out);
+  console.log(jobs.length ? `${jobs.length} voice files are missing.` : "Every voice file is present.");
+  process.exit(jobs.length ? 1 : 0);
+}
 const chars = jobs.reduce((n, j) => n + j.words.length, 0);
 console.log(`${jobs.length} lines to record, ${chars} characters, about ${((chars * 2) / 1000).toFixed(1)} credits.`);
 if (!process.argv.includes("--yes")) {
@@ -45,7 +55,7 @@ for (let i = 0; i < jobs.length; i += 3) {
     jobs.slice(i, i + 3).map(async (job) => {
       for (let attempt = 0; attempt < 4; attempt++) {
         const r = await sarvam("/text-to-speech", {
-          json: { text: job.words, language_code: `${job.lang}-IN`, model: "bulbul:v4-flash", speaker: job.speaker, output_audio_codec: "mp3", speech_sample_rate: 22050 },
+          json: { text: job.words, language_code: job.lang === "or" ? "od-IN" : `${job.lang}-IN`, model: "bulbul:v4-flash", speaker: job.speaker, output_audio_codec: "mp3", speech_sample_rate: 22050 },
         });
         if (r.ok && r.body.audios?.[0]) {
           mkdirSync(dirname(job.out), { recursive: true });
@@ -63,3 +73,5 @@ for (let i = 0; i < jobs.length; i += 3) {
   );
 }
 console.log(`Done. ${jobs.length - failed} recorded, ${failed} failed.`);
+if (!failed) writeFileSync(VOICED_FILE, `${JSON.stringify(LANGS)}\n`);
+process.exit(failed ? 1 : 0);

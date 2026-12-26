@@ -45,6 +45,7 @@ export default function DrillScreen() {
   const [extraction, setExtraction] = useState<Extraction | null>(null);
   const [active, setActive] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [pageLang, setPageLang] = useState("");
   const running = phase !== "home";
   const rule = useSceneRule();
   const src = useSource();
@@ -75,6 +76,10 @@ export default function DrillScreen() {
     } catch (e) {
       if (ctl.signal.aborted) return;
       setPreview(null);
+      if (e instanceof ApiError && e.kind === "quota") {
+        engine.showcaseMode();
+        return setReading(false);
+      }
       setProblem(e instanceof ApiError && e.kind === "bad-request" ? S.toast.bad : e instanceof ApiError && e.kind === "network" ? S.toast.network : S.toast.generic);
     }
     setReading(false);
@@ -86,6 +91,7 @@ export default function DrillScreen() {
       if (file.size > MAX_PAGE_BYTES) return setProblem(S.drill.tooBig);
       const form = new FormData();
       form.set("file", file, file.name);
+      if (pageLang) form.set("language", pageLang);
       const shown: PagePreview = { name: file.name, url: file.type.startsWith("image/") ? URL.createObjectURL(file) : null };
       void read(form, shown);
       if (file.type === "application/pdf") {
@@ -95,7 +101,7 @@ export default function DrillScreen() {
         });
       }
     },
-    [read],
+    [read, pageLang],
   );
   useEffect(() => {
     // A page chosen on Home is waiting in memory.
@@ -155,7 +161,7 @@ export default function DrillScreen() {
       </div>
       <div className="grid grid-cols-1 max-[1099px]:mx-auto max-[1099px]:max-w-[560px] min-[1100px]:grid-cols-[minmax(0,1fr)_40px_minmax(0,1fr)_40px_minmax(0,1.12fr)]">
         <NumberedCard ref={top} n="01" title={S.drill.one}>
-          <UploadCard reading={reading} preview={preview} extraction={extraction} active={lit} problem={problem} blocked={blocked} onFile={onFile} onSample={onSample} onRemove={clear} />
+          <UploadCard reading={reading} preview={preview} extraction={extraction} active={lit} problem={problem} blocked={blocked} language={pageLang} onLanguage={setPageLang} onFile={onFile} onSample={onSample} onRemove={clear} />
         </NumberedCard>
         <Connector lit={Boolean(extraction)} />
         <NumberedCard n="02" title={S.drill.two}>

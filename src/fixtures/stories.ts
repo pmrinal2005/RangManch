@@ -15,6 +15,7 @@ import peacockText from "./text/peacock.json";
 import elephantText from "./text/elephant.json";
 import kiteText from "./text/kite.json";
 import spillText from "./text/spill.json";
+import voiced from "./voiced.json";
 
 type TextPack = { order: string[] } & Record<Lang, string[]>;
 type PlaceInput = z.input<typeof SceneSchema>["place"][number];
@@ -209,7 +210,8 @@ export function matchFixture(idea: string, mode: Mode): FixtureId | null {
 }
 
 /** Recorded with Bulbul v4 Flash (scripts/record-showcases.mjs). Others play with captions. */
-const VOICED: Lang[] = ["hi", "en", "ta", "bn", "mr"];
+/** Languages with recorded showcase voices. scripts/record-showcases.mjs keeps this list. */
+const VOICED = voiced as Lang[];
 export function audioUrl(id: FixtureId, lang: Lang, lineId: string): string | null {
   return !VOICED.includes(lang) ? null : `/audio/${id}/${lang}/${lineId}.mp3`;
 }

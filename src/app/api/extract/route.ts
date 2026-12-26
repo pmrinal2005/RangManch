@@ -1,4 +1,5 @@
 import { SAMPLE_PAGE } from "@/fixtures/stories";
+import { LangSchema } from "@/lib/contracts";
 import { ACCEPTED_TYPES, MAX_PAGE_BYTES } from "@/lib/upload";
 import { POST as sample } from "@/server/sample/extract";
 import { readPage } from "@/server/extract";
@@ -20,12 +21,14 @@ export function POST(req: Request) {
       if (file.size > MAX_PAGE_BYTES) throw new Invalid("file.size");
     }
     if (!key.own && (await storiesLeft(r)) <= 0) throw new QuotaExhausted();
+    // Optional: what the page is written in. Improves reading, and names the voice.
+    const hint = LangSchema.safeParse(form.get("language")).data;
     const id = newStoryId();
     let extraction = { ...SAMPLE_PAGE, id };
     let consequences: Record<string, string> = {};
     if (!useSample) {
       await reserveCredits(key.own, 1);
-      ({ extraction, consequences } = await readPage(key, file as Blob, id));
+      ({ extraction, consequences } = await readPage(key, file as Blob, id, hint));
       if (extraction.rules.length) {
         // Suitability before anything is drawn. An unsuitable page yields no rules.
         await reserveCredits(key.own, 0.01);
@@ -39,7 +42,7 @@ export function POST(req: Request) {
     const session: Session = {
       mode: "drill",
       idea: "",
-      language: languageOf(extraction.rules.map((x) => x.text).join(" ")),
+      language: hint ?? languageOf(extraction.rules.map((x) => x.text).join(" ")),
       title: extraction.page.blocks.find((b) => b.style === "title")?.text ?? "Safety drill",
       brief: first.slice(0, 240) || "Safety drill",
       extraction,

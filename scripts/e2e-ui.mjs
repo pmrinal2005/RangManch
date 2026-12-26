@@ -3,9 +3,21 @@
 // dependency): npm i --no-save playwright && npx playwright install chromium
 //   node scripts/e2e-ui.mjs http://localhost:3000 [spoken1.wav spoken2.wav ...]
 // Each WAV is played into Chromium's fake microphone. Spends about 1-2 credits a story.
+//
+// Phase 3 gate (30 unseen prompts, about 150 credits): start the server with
+// DAILY_CREDIT_CAP=200, then
+//   IDEAS=scripts/gate30.json node scripts/e2e-ui.mjs http://localhost:3000 --yes
+// All 30 must play to an ending; then a person scores .shots/e2e-*-question.png
+// and -scene.png for recognisable heroes (at least 24 of 30).
+import { readFileSync } from "node:fs";
 import { chromium } from "playwright";
 
-const [base = "http://localhost:3000", ...clips] = process.argv.slice(2);
+const [base = "http://localhost:3000", ...clips] = process.argv.slice(2).filter((a) => a !== "--yes");
+const gate = process.env.IDEAS ? JSON.parse(readFileSync(process.env.IDEAS, "utf8")) : null;
+if (gate && !process.argv.includes("--yes")) {
+  console.log(`${gate.length} stories, about ${gate.length * 5} credits. Nothing was sent. Add --yes to spend it.`);
+  process.exit(0);
+}
 const TYPED = [
   "A peacock who repairs bicycles in the market",
   "एक हाथी जो बारिश में छाता ढूँढता है",
@@ -18,7 +30,7 @@ const TYPED = [
   "A nurse teaches handwashing to a village",
   "A robot learns to use a hand pump",
 ];
-const ideas = [...clips.map((clip) => ({ clip })), ...TYPED.slice(0, 10 - clips.length).map((text) => ({ text }))];
+const ideas = gate ? gate.map((text) => ({ text })) : [...clips.map((clip) => ({ clip })), ...TYPED.slice(0, 10 - clips.length).map((text) => ({ text }))];
 
 async function run({ text, clip }, n) {
   const args = ["--autoplay-policy=no-user-gesture-required"];
@@ -71,6 +83,9 @@ async function run({ text, clip }, n) {
       submitted = await page.evaluate(() => performance.now());
       await page.getByRole("button", { name: "Create" }).click();
     }
+    // The heroes during scene 1, before any bubble covers them.
+    await page.waitForFunction(() => window.__firstSound, null, { timeout: 90_000 }).catch(() => {});
+    await page.screenshot({ path: `.shots/e2e-${n}-scene.png` });
     const dock = page.getByRole("region", { name: "Answer the question" });
     await dock.waitFor({ timeout: 150_000 });
     const first = await page.evaluate(() => window.__firstSound ?? null);
@@ -103,5 +118,6 @@ for (let i = 0; i < todo.length; i += 2) {
   }
 }
 const times = results.map((r) => r.firstSound).filter((t) => t !== null).sort((a, b) => a - b);
-console.log(`\n${results.filter((r) => r.ok).length}/${results.length} complete (gate: 8 of 10).`);
+console.log(`\n${results.filter((r) => r.ok).length}/${results.length} complete${gate ? "" : " (gate: 8 of 10)"}.`);
+if (gate) console.log(`Now score the drawings in .shots by eye: recognisable heroes are needed in 24 of 30.`);
 if (times.length) console.log(`Time to first sound: median ${times[Math.floor(times.length / 2)]}s, worst ${times.at(-1)}s (target: 6 s or less).`);

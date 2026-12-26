@@ -18,7 +18,7 @@ import {
 import { ACTIONS, compilePlacements, RELATIONS, type Body } from "@/lib/story/compile";
 import { rigFor } from "./people";
 import { chatJson, decide, STORY_MODEL, translate, type Key } from "./sarvam";
-import { cacheGet, cachePut, hashOf, patchSession, reserveCredits } from "./store";
+import { cacheGet, cachePut, hashOf, patchSession, QuotaExhausted, reserveCredits } from "./store";
 
 const PROMPT_VERSION = "story-v3";
 
@@ -257,8 +257,12 @@ SAFETY DRILL: use ONLY the facts in the rules below. Do not invent hazards, inju
   });
   // Backstop: a person tagged as a creature would be drawn by the model instead of the reviewed rig.
   // In an English story the model sometimes writes name tags in another script.
+  groundSources([spine.scene1], session, 0);
+  const asked = askedRule(session, spine.question.sourcePath);
   return {
     ...spine,
+    // A drill answer is judged against the page's own words, not the model's summary of them.
+    question: asked ? { ...spine.question, sourcePath: asked.id, ruleEn: `A safe answer follows this rule from the page, word for word: "${asked.text}"` } : spine.question,
     entities: spine.entities.map((e) => ({
       ...e,
       kind: PERSON.test(e.nameEn.trim()) ? ("human" as const) : e.kind,
@@ -266,6 +270,29 @@ SAFETY DRILL: use ONLY the facts in the rules below. Do not invent hazards, inju
     })),
   };
 }
+
+/** The rules exactly as read from the page. Every drill call gets them: a scene cannot follow facts it was not shown. */
+function rulesBlock(session: Session): string {
+  const rules = session.extraction?.rules ?? [];
+  if (!rules.length) return "";
+  return `Rules from the page (verbatim):\n${rules.map((r) => `${r.id}: ${r.text}${session.consequences?.[r.id] ? ` [stated consequence: ${session.consequences[r.id]}]` : " [no consequence stated]"}`).join("\n")}`;
+}
+
+const askedRule = (session: Session, sourcePath: string) => {
+  const rules = session.extraction?.rules ?? [];
+  return rules.find((r) => r.id === sourcePath) ?? rules.find((r) => session.consequences?.[r.id]) ?? rules[0];
+};
+
+/** A drill scene that names no real rule gets the rule in the same position, never silently the first. */
+function groundSources(scenes: Semantic[], session: Session, from: number): void {
+  const rules = session.extraction?.rules ?? [];
+  if (!rules.length) return;
+  scenes.forEach((s, i) => {
+    if (!rules.some((r) => r.id === s.sourcePath)) s.sourcePath = rules[Math.min(from + i, rules.length - 1)].id;
+  });
+}
+
+const DRILL_TASK = " This is a safety drill: use ONLY the facts in the rules. Do not invent hazards, injuries, numbers or procedures. Each scene names the rule it shows in sourcePath.";
 
 /** Scenes written after the plan may not add to the cast: strangers leave, their lines go to the narrator. */
 function onlyCast(s: Semantic, ids: Set<string>): void {
@@ -295,14 +322,17 @@ export function middleScenes(key: Key, id: string, session: Session): Promise<Se
       key,
       "middle",
       Middle,
-      `${base(session.language)}\n\nTASK: write scenes 2 and 3 (exactly 2 scenes) following the frozen plan. Do not add entities. Scene 3 leads into the question but does not ask or answer it.`,
-      frozen(spine),
+      `${base(session.language)}\n\nTASK: write scenes 2 and 3 (exactly 2 scenes) following the frozen plan. Do not add entities. Scene 3 leads into the question but does not ask or answer it.${session.mode === "drill" ? DRILL_TASK : ""}`,
+      [rulesBlock(session), frozen(spine)].filter(Boolean).join("\n\n"),
       (v) => {
         v.scenes.forEach((s) => onlyCast(s, ids));
         return v.scenes.length !== 2 ? "exactly 2 scenes" : (v.scenes.map((s) => checkScene(s, ids)).find(Boolean) ?? null);
       },
     );
-    if (session.mode === "drill") await checkAgainstSource(key, session, out.scenes);
+    if (session.mode === "drill") {
+      groundSources(out.scenes, session, 1);
+      await checkAgainstSource(key, session, out.scenes);
+    }
     await patchSession(id, { middle: out.scenes });
     return out.scenes;
   });
@@ -317,8 +347,8 @@ export function endingScenes(key: Key, id: string, session: Session): Promise<En
       key,
       "endings",
       Endings,
-      `${base(session.language)}\n\nTASK: write both endings following the frozen plan: "safe" is exactly 2 scenes, "unsafe" is exactly 2 scenes. Do not add entities. Do not contradict the question or ruleEn.`,
-      frozen(spine),
+      `${base(session.language)}\n\nTASK: write both endings following the frozen plan: "safe" is exactly 2 scenes, "unsafe" is exactly 2 scenes. Do not add entities. Do not contradict the question or ruleEn.${session.mode === "drill" ? DRILL_TASK : ""}`,
+      [rulesBlock(session), frozen(spine)].filter(Boolean).join("\n\n"),
       (v) => {
         [...v.safe, ...v.unsafe].forEach((s) => onlyCast(s, ids));
         return v.safe.length !== 2 || v.unsafe.length !== 2 ? "2 scenes per ending" : ([...v.safe, ...v.unsafe].map((s) => checkScene(s, ids)).find(Boolean) ?? null);
@@ -326,9 +356,8 @@ export function endingScenes(key: Key, id: string, session: Session): Promise<En
     );
     if (session.mode === "drill") {
       // The unsafe ending is about the rule that was asked, not whichever the model left blank.
-      const rules = session.extraction?.rules ?? [];
-      const asked = rules.find((r) => r.id === spine.question.sourcePath) ?? rules.find((r) => session.consequences?.[r.id]) ?? rules[0];
-      if (asked) for (const s of out.unsafe) s.sourcePath = asked.id;
+      const asked = askedRule(session, spine.question.sourcePath);
+      if (asked) for (const s of [...out.safe, ...out.unsafe]) s.sourcePath = asked.id;
       await checkAgainstSource(key, session, out);
       stopAndCheck(session, out, STOP_LINE[session.language]);
     }
@@ -360,6 +389,41 @@ export async function checkAgainstSource(key: Key, session: Session, data: Seman
   });
 }
 
+const ASK_LINE: Record<Lang, string> = {
+  en: "What should we do here?",
+  hi: "हमें यहाँ क्या करना चाहिए?",
+  bn: "এখানে আমাদের কী করা উচিত?",
+  ta: "இங்கே நாம் என்ன செய்ய வேண்டும்?",
+  te: "ఇక్కడ మనం ఏం చేయాలి?",
+  mr: "इथे आपण काय करावे?",
+  gu: "અહીં આપણે શું કરવું જોઈએ?",
+  kn: "ಇಲ್ಲಿ ನಾವು ಏನು ಮಾಡಬೇಕು?",
+  ml: "ഇവിടെ നമ്മൾ എന്തു ചെയ്യണം?",
+  pa: "ਇੱਥੇ ਸਾਨੂੰ ਕੀ ਕਰਨਾ ਚਾਹੀਦਾ ਹੈ?",
+  or: "ଏଠାରେ ଆମେ କ'ଣ କରିବା ଉଚିତ?",
+};
+
+/** Drill: the title card and the question are read aloud too, so they are held to the page as well. */
+export async function checkPlanAgainstSource(key: Key, session: Session, spine: SpineData): Promise<void> {
+  const rules = session.extraction?.rules ?? [];
+  if (!rules.length) return;
+  const parts = { brief: spine.brief, title: spine.title, text: spine.question.text, reask: spine.question.reask };
+  await reserveCredits(key.own, 0.01);
+  const answers = await decide(
+    key,
+    "sarvam-prism",
+    { rules_verbatim: rules.map((r) => ({ id: r.id, text: r.text, consequence: session.consequences?.[r.id] ?? "" })) },
+    Object.fromEntries(
+      Object.entries(parts).map(([k, line]) => [k, { type: "noul" as const, instructions: `Is this line free of any hazard, injury, number or procedure that the rules do not state? Questions and greetings are fine. Line: ${line}` }]),
+    ),
+  );
+  const unsupported = (k: keyof typeof parts) => (answers[k]?.noul ?? 0) < 0.5;
+  if (unsupported("title")) spine.title = session.title;
+  if (unsupported("brief")) spine.brief = askedRule(session, spine.question.sourcePath)!.text.slice(0, 240);
+  if (unsupported("text")) spine.question.text = ASK_LINE[session.language];
+  if (unsupported("reask")) spine.question.reask = ASK_LINE[session.language];
+}
+
 /* ---------- from plan to the client's contract ---------- */
 
 const clip = (s: string, n: number) => (s.trim().length > n ? `${s.trim().slice(0, n - 1)}…` : s.trim() || "-");
@@ -389,27 +453,85 @@ export function semanticScenes(session: Session): Record<string, Semantic> {
   return out;
 }
 
+/** Is each translation saying the same thing? Fails open: no check is better than no story. */
+async function unfaithful(key: Key, pairs: [k: string, source: string, out: string][]): Promise<Set<string>> {
+  if (!pairs.length) return new Set();
+  try {
+    await reserveCredits(key.own, 0.01);
+    const answers = await decide(
+      key,
+      "sarvam-prism",
+      "Checking translations of short storybook lines.",
+      Object.fromEntries(
+        pairs.map(([, source, out], i) => [`t${i}`, { type: "noul" as const, instructions: `Does B say the same thing as A, with the same characters, objects and actions? A: ${source} B: ${out}` }]),
+      ),
+    );
+    return new Set(pairs.filter((_, i) => (answers[`t${i}`]?.noul ?? 1) < 0.5).map(([k]) => k));
+  } catch (e) {
+    if (e instanceof QuotaExhausted) throw e;
+    console.warn("[rangmanch] translation check skipped:", e instanceof Error ? e.message : e);
+    return new Set();
+  }
+}
+
 /** Strings in `lang`, translating with Sarvam Translate only what is missing. */
 export async function stringsIn(key: Key, id: string, session: Session, lang: Lang, wanted?: (k: string) => boolean): Promise<Record<string, string>> {
   const source = baseStrings(session);
   if (lang === session.language) return source;
   const have = { ...(session.i18n?.[lang] ?? {}) };
   const missing = Object.keys(source).filter((k) => !have[k] && (!wanted || wanted(k)));
-  for (let i = 0; i < missing.length; i += 4) {
+  const fresh: { k: string; input: string; out: string; hash: string }[] = [];
+  const todo: string[] = [];
+
+  for (const k of missing) {
+    // Nothing to translate: the fixed drill line, and English names the plan already has.
+    const entity = lang === "en" && k.startsWith("name:") ? session.spine!.entities.find((e) => `name:${e.id}` === k) : undefined;
+    if (source[k] === STOP_LINE[session.language]) have[k] = STOP_LINE[lang];
+    else if (entity) have[k] = entity.nameEn.charAt(0).toUpperCase() + entity.nameEn.slice(1);
+    else todo.push(k);
+  }
+
+  for (let i = 0; i < todo.length; i += 4) {
     await Promise.all(
-      missing.slice(i, i + 4).map(async (k) => {
+      todo.slice(i, i + 4).map(async (k) => {
         const input = source[k];
-        const hash = hashOf("sarvam-translate:v1", "t1", [session.language, lang], input);
-        let done = await cacheGet<string>(hash);
-        if (!done) {
-          await reserveCredits(key.own, Math.max(0.01, (input.length * 2) / 1000));
-          done = await translate(key, input, session.language, lang);
-          await cachePut(hash, "translate", done);
-        }
-        have[k] = done;
+        const hash = hashOf("sarvam-translate:v1", "t2", [session.language, lang], input);
+        const hit = await cacheGet<string>(hash);
+        if (hit) return void (have[k] = hit);
+        await reserveCredits(key.own, Math.max(0.01, (input.length * 2) / 1000));
+        const out = await translate(key, input, session.language, lang);
+        have[k] = out;
+        fresh.push({ k, input, out, hash });
       }),
     );
   }
+
+  // A translation that changed the story gets one second opinion from another model.
+  const sentences = fresh.filter((f) => !f.k.startsWith("name:") && f.input.length >= 12);
+  const doubtful = await unfaithful(key, sentences.map((f) => [f.k, f.input, f.out]));
+  const second: [string, string, string][] = [];
+  for (const f of fresh.filter((x) => doubtful.has(x.k))) {
+    try {
+      await reserveCredits(key.own, Math.max(0.01, (f.input.length * 2) / 1000));
+      second.push([f.k, f.input, await translate(key, f.input, session.language, lang, "mayura:v1")]);
+    } catch (e) {
+      if (e instanceof QuotaExhausted) throw e;
+    }
+  }
+  const stillDoubtful = await unfaithful(key, second);
+  for (const [k, , out] of second) {
+    if (stillDoubtful.has(k)) continue;
+    have[k] = out;
+    doubtful.delete(k);
+    const f = fresh.find((x) => x.k === k)!;
+    f.out = out;
+  }
+  // Only lines that passed are shared with other visitors.
+  for (const f of fresh) {
+    if (doubtful.has(f.k)) console.warn(`[rangmanch] translation of ${f.k} to ${lang} may be wrong`);
+    else await cachePut(f.hash, "translate", f.out);
+  }
+
   session.i18n = { ...session.i18n, [lang]: have };
   if (missing.length) await patchSession(id, { i18n: session.i18n });
   return { ...source, ...have };
@@ -494,14 +616,30 @@ function questionScene(session: Session, t: Record<string, string>): Scene {
   });
 }
 
-/** Drill with no stated consequence: we do not invent one. */
+/** Splits between words, so a long rule is replayed in full and nothing is cut off. */
+export function inPieces(text: string, size = 220): string[] {
+  const out: string[] = [];
+  let rest = text.trim();
+  while (rest.length > size) {
+    const cut = rest.lastIndexOf(" ", size);
+    const at = cut > size / 2 ? cut : size;
+    out.push(rest.slice(0, at).trim());
+    rest = rest.slice(at).trim();
+  }
+  return rest ? [...out, rest] : out;
+}
+
+/** Drill with no stated consequence: we do not invent one, in words or in pictures. */
 export function stopAndCheck(session: Session, endings: EndingsData, stopLine: string): void {
   const rules = session.extraction?.rules ?? [];
   if (!rules.length) return;
   endings.unsafe.forEach((s, i) => {
     const rule = rules.find((r) => r.id === s.sourcePath) ?? rules[0];
     if (session.consequences?.[rule.id]) return;
-    s.lines = [{ speakerId: "narrator", text: i === 0 ? stopLine : rule.text.slice(0, 220) }];
+    const pieces = inPieces(rule.text);
+    const say = i === 0 ? [stopLine, pieces[0]] : pieces.length > 1 ? pieces.slice(1) : pieces;
+    s.lines = say.map((text) => ({ speakerId: "narrator", text }));
+    s.actors = s.actors.map((a) => ({ ...a, action: "idle" as const, mood: "neutral" as const }));
   });
 }
 

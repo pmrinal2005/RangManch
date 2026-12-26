@@ -1,3 +1,4 @@
+import { CLEF_STATE, clefOptions, clefQuestions, clefResult } from "@/server/clef";
 import { POST as sample } from "@/server/sample/clef-check";
 import { formBody, Invalid, route } from "@/server/route";
 import { decide } from "@/server/sarvam";
@@ -5,7 +6,8 @@ import { getSession, patchSession, reserveCredits } from "@/server/store";
 import type { Session } from "@/server/story";
 
 export const maxDuration = 30;
-const PASS = 0.6; // tune on 30 hand-labelled drawings
+/** Starting threshold. Tune it with scripts/calibrate-clef.mjs, then set CLEF_PASS_THRESHOLD. */
+const PASS = Number(process.env.CLEF_PASS_THRESHOLD) || 0.6;
 
 /** The browser's PNG is untrusted: its verdict only affects this session. */
 export function POST(req: Request) {
@@ -17,23 +19,16 @@ export function POST(req: Request) {
     const assetId = String(form.get("assetId") ?? "");
     const session = await getSession<Session>(storyId);
     const e = session?.spine?.entities.find((x) => x.id === assetId);
-    if (!session || !e) return Response.json({ ok: true });
+    // Minor props skip the blind test during live play.
+    if (!session || !e || !e.hero) return Response.json({ ok: true });
     try {
-      const options = [e.nameEn, ...e.confusablesEn.slice(0, 4), "unrecognisable"]
-        .map((label) => ({ label, order: Math.random() }))
-        .sort((a, b) => a.order - b.order)
-        .map((o) => o.label);
+      const options = clefOptions(e.nameEn, e.confusablesEn);
       await reserveCredits(key.own, 0.05);
-      const answers = await decide(
-        key,
-        "clef",
-        "A flat storybook drawing on a white background.",
-        { what: { type: "choice", instructions: "What does this drawing show?", criteria: Object.fromEntries(options.map((o, i) => [`o${i}`, o])) } },
-        [`data:image/png;base64,${Buffer.from(await image.arrayBuffer()).toString("base64")}`],
-      );
-      const p = answers.what?.probabilities ?? {};
-      const ok = (p[`o${options.indexOf(e.nameEn)}`] ?? 0) >= PASS;
-      if (!ok) await patchSession(storyId, { [`clef:${assetId}`]: options[Number(answers.what?.choice?.slice(1))] ?? "unrecognisable" });
+      const png = `data:image/png;base64,${Buffer.from(await image.arrayBuffer()).toString("base64")}`;
+      const answers = await decide(key, "clef", CLEF_STATE, clefQuestions(options), [png]);
+      const { ok, top } = clefResult(answers.what, options, e.nameEn, PASS);
+      // Recorded for this session only. It never approves or changes a shared drawing.
+      if (!ok) await patchSession(storyId, { [`clef:${assetId}`]: top });
       return Response.json({ ok });
     } catch (err) {
       // Clef unavailable: skip the blind test rather than hold the story.

@@ -331,13 +331,26 @@ function cameraAt(story: Story, assets: AssetMap, tl: Timeline, tMs: number): Ca
   };
 }
 
+/**
+ * Long Tamil or Malayalam lines can run to six rows and cover the speaker.
+ * Past four rows the type steps down, never below three quarters of the chosen size.
+ */
+export function fitCaption(ctx: Ctx, text: string, family: string, wanted: number, maxWidth: number) {
+  const floor = Math.round(wanted * 0.75);
+  let size = wanted;
+  for (;;) {
+    const font = `600 ${size}px ${family}`;
+    const block = layoutText(ctx, text, font, size, maxWidth);
+    if (block.lines.length <= 4 || size <= floor) return { size, font, block };
+    size = Math.max(floor, size - 2);
+  }
+}
+
 function drawCaption(ctx: Ctx, story: Story, assets: AssetMap, tl: Timeline, tMs: number, cam: Camera, line: TimedLine) {
   const p = story.palette;
-  const size = tl.captionSize ?? CAPTION_SIZE;
-  const font = `600 ${size}px ${tl.font}`;
   const padX = 14;
   const maxText = W - SAFE_X * 2 - padX * 2;
-  const block = layoutText(ctx, line.text, font, size, maxText);
+  const { size, font, block } = fitCaption(ctx, line.text, tl.font, tl.captionSize ?? CAPTION_SIZE, maxText);
   const speaker = story.entities.find((c) => c.id === line.who);
   const place = tl.scene.place.find((q) => q.ref === line.who);
   const w = Math.max(block.width + padX * 2, 120);

@@ -42,6 +42,8 @@ export interface AppState {
   /** True while the routes are stand-ins. The interface says so where it matters. */
   sampleServer: boolean;
   exhausted: boolean;
+  /** Speech input ran out mid-story: the choice buttons carry on alone. */
+  voiceOff: boolean;
   online: boolean;
 
   brief: { title: string; brief: string; sample: boolean } | null;
@@ -104,6 +106,7 @@ export const initialState: AppState = {
   products: {},
   sampleServer: false,
   exhausted: false,
+  voiceOff: false,
   online: true,
   brief: null,
   story: null,

@@ -89,9 +89,17 @@ drills are never saved.
 
 ## Sample voices and fonts
 
-The showcases are recorded with Bulbul v4 Flash in Hindi, English, Tamil,
-Bengali and Marathi (`public/audio`, committed). Other languages play with
-captions. `node scripts/record-showcases.mjs --yes` records any missing lines.
+**The showcase voice files are not in this repository.** `public/audio` was never
+committed, so showcases play with captions until you record them once and commit
+the folder:
+
+```
+node scripts/record-showcases.mjs --check   # lists missing files (free)
+node scripts/record-showcases.mjs --yes     # hi en ta bn mr, 260 lines, about 20 credits
+git add public/audio src/fixtures/voiced.json
+```
+
+Add `--all` to record all eleven languages (about 45 credits).
 
 Fonts (Urbanist, Noto Sans) come from the `@fontsource-variable` npm packages
 and are under the SIL Open Font License.
@@ -109,3 +117,17 @@ and are under the SIL Open Font License.
 
 `node scripts/e2e-ui.mjs <url> [spoken.wav ...]` plays 10 stories through the UI
 on a phone-sized screen (needs Playwright; see the top of the file).
+
+## Verification
+
+| Command | Needs a key | What it proves |
+|---|---|---|
+| `npm run build && node scripts/verify-pipeline.mjs` | no | Request shapes, branching, trust boundaries, drill grounding, language cache, quota. Sarvam is a local stand-in, Postgres is real |
+| `node scripts/verify-ui.mjs <url>` | no | Showcases offline: both endings, eleven languages, no API calls |
+| `node scripts/check-wrapping.mjs` | no | Canvas captions in eleven scripts |
+| `node scripts/test-answers.mjs --yes` | about 0.5 cr | Phase 2 gate: 34 of 40, no unsafe scored safe |
+| `node scripts/calibrate-clef.mjs draw\|label\|score` | about 10 cr | Clef threshold on 30 hand labels |
+| `node scripts/smoke-languages.mjs --yes` | about 2 cr | Story, voice and translation per language |
+| `IDEAS=scripts/gate30.json node scripts/e2e-ui.mjs <url> --yes` | about 150 cr | Phase 3 gate: 30 unseen prompts (start the server with `DAILY_CREDIT_CAP=200`) |
+
+Status of every checklist item: `docs/PHASE_2_3_REPORT.md`.

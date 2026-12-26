@@ -12,3 +12,4 @@ next-env.d.ts
 !.env.example
 scripts/smoke-report.txt
 scripts/bakeoff/*.json
+scripts/answers/results.json

@@ -7,7 +7,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 
 export const DAILY_STORIES = 3;
-export const DAILY_CREDITS = 60;
+/** Raise it only for a planned gate run; visitors share this cap. */
+export const DAILY_CREDITS = Number(process.env.DAILY_CREDIT_CAP) || 60;
 
 type Db = (typeof import("@/db"))["db"];
 let ready: Promise<Db | null> | null = null;

@@ -23,6 +23,7 @@ export class Recorder {
   private chunks: Blob[] = [];
   private startedAt = 0;
   private peak = 0;
+  private sampled = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private finish: ((r: RecordResult) => void) | null = null;
   private cancelled = false;
@@ -79,7 +80,8 @@ export class Recorder {
         const ms = performance.now() - this.startedAt;
         const blob = new Blob(this.chunks, { type: cleanMime(media.mimeType || mimeType || "audio/webm") });
         if (this.cancelled) this.settle({ kind: "cancelled" });
-        else if (ms < MIN_RECORD_MS || blob.size < 200 || (this.analyser && this.peak < QUIET)) this.settle({ kind: "empty" });
+        // iOS can leave the level meter suspended, reading pure silence. Only trust a meter that ran.
+        else if (ms < MIN_RECORD_MS || blob.size < 200 || (this.sampled && this.ctx?.state === "running" && this.peak < QUIET)) this.settle({ kind: "empty" });
         else this.settle({ kind: "ok", blob });
       };
       this.startedAt = performance.now();
@@ -103,6 +105,7 @@ export class Recorder {
     let sum = 0;
     for (const v of wave) sum += ((v - 128) / 128) ** 2;
     this.peak = Math.max(this.peak, Math.sqrt(sum / wave.length));
+    this.sampled = true;
     const freq = new Uint8Array(this.analyser.frequencyBinCount);
     this.analyser.getByteFrequencyData(freq);
     const half = out.length / 2;

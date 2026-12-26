@@ -1,0 +1,272 @@
+[
+ {
+  "name": "peacock",
+  "confusables": [
+   "turkey",
+   "hand fan",
+   "tree",
+   "fish"
+  ]
+ },
+ {
+  "name": "auto-rickshaw",
+  "confusables": [
+   "car",
+   "tractor",
+   "tent",
+   "cart"
+  ]
+ },
+ {
+  "name": "pressure cooker",
+  "confusables": [
+   "kettle",
+   "bucket",
+   "drum",
+   "pot"
+  ]
+ },
+ {
+  "name": "banyan tree",
+  "confusables": [
+   "mushroom",
+   "umbrella",
+   "bush",
+   "broccoli"
+  ]
+ },
+ {
+  "name": "elephant",
+  "confusables": [
+   "cow",
+   "mouse",
+   "rhinoceros",
+   "rock"
+  ]
+ },
+ {
+  "name": "sitar",
+  "confusables": [
+   "spoon",
+   "banjo",
+   "broom",
+   "paddle"
+  ]
+ },
+ {
+  "name": "hand pump",
+  "confusables": [
+   "tap",
+   "lamp post",
+   "hydrant",
+   "kettle"
+  ]
+ },
+ {
+  "name": "school building",
+  "confusables": [
+   "house",
+   "factory",
+   "temple",
+   "shop"
+  ]
+ },
+ {
+  "name": "crow",
+  "confusables": [
+   "pigeon",
+   "bat",
+   "hen",
+   "fish"
+  ]
+ },
+ {
+  "name": "dragon",
+  "confusables": [
+   "lizard",
+   "bird",
+   "horse",
+   "snake"
+  ]
+ },
+ {
+  "name": "bicycle",
+  "confusables": [
+   "spectacles",
+   "motorcycle",
+   "cart",
+   "scales"
+  ]
+ },
+ {
+  "name": "tractor",
+  "confusables": [
+   "car",
+   "truck",
+   "cart",
+   "train"
+  ]
+ },
+ {
+  "name": "cat",
+  "confusables": [
+   "dog",
+   "fox",
+   "rabbit",
+   "owl"
+  ]
+ },
+ {
+  "name": "buffalo",
+  "confusables": [
+   "cow",
+   "goat",
+   "elephant",
+   "dog"
+  ]
+ },
+ {
+  "name": "umbrella",
+  "confusables": [
+   "mushroom",
+   "parachute",
+   "lamp",
+   "fan"
+  ]
+ },
+ {
+  "name": "kite",
+  "confusables": [
+   "diamond",
+   "flag",
+   "fish",
+   "leaf"
+  ]
+ },
+ {
+  "name": "boat",
+  "confusables": [
+   "bowl",
+   "shoe",
+   "hat",
+   "cradle"
+  ]
+ },
+ {
+  "name": "lantern",
+  "confusables": [
+   "jar",
+   "bell",
+   "cage",
+   "bottle"
+  ]
+ },
+ {
+  "name": "ladder",
+  "confusables": [
+   "fence",
+   "rail track",
+   "comb",
+   "chair"
+  ]
+ },
+ {
+  "name": "bucket",
+  "confusables": [
+   "pot",
+   "cup",
+   "drum",
+   "basket"
+  ]
+ },
+ {
+  "name": "parrot",
+  "confusables": [
+   "pigeon",
+   "crow",
+   "fish",
+   "leaf"
+  ]
+ },
+ {
+  "name": "monkey",
+  "confusables": [
+   "cat",
+   "bear",
+   "dog",
+   "child"
+  ]
+ },
+ {
+  "name": "mango",
+  "confusables": [
+   "lemon",
+   "potato",
+   "egg",
+   "leaf"
+  ]
+ },
+ {
+  "name": "clay pot",
+  "confusables": [
+   "ball",
+   "vase",
+   "bucket",
+   "onion"
+  ]
+ },
+ {
+  "name": "fire extinguisher",
+  "confusables": [
+   "gas cylinder",
+   "bottle",
+   "torch",
+   "hydrant"
+  ]
+ },
+ {
+  "name": "stethoscope",
+  "confusables": [
+   "headphones",
+   "snake",
+   "necklace",
+   "rope"
+  ]
+ },
+ {
+  "name": "electric fan",
+  "confusables": [
+   "flower",
+   "windmill",
+   "wheel",
+   "lamp"
+  ]
+ },
+ {
+  "name": "train engine",
+  "confusables": [
+   "bus",
+   "truck",
+   "factory",
+   "tractor"
+  ]
+ },
+ {
+  "name": "frog",
+  "confusables": [
+   "turtle",
+   "leaf",
+   "toad",
+   "lizard"
+  ]
+ },
+ {
+  "name": "sewing machine",
+  "confusables": [
+   "typewriter",
+   "table",
+   "telephone",
+   "pump"
+  ]
+ }
+]

@@ -13,7 +13,7 @@ import { Waveform } from "../home/Waveform";
  * an order that was shuffled once for this story.
  */
 export function AnswerDock() {
-  const { phase, story, choiceOrder, chosen, answer, ask, origin, online } = useApp();
+  const { phase, story, choiceOrder, chosen, answer, ask, origin, online, voiceOff } = useApp();
   const [micOff, setMicOff] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [shake, setShake] = useState(0);
@@ -33,7 +33,7 @@ export function AnswerDock() {
   if (!story) return null;
 
   // Finished stories never call the server, so nothing can listen to a spoken answer there.
-  const speak = origin === "live" && !micOff && ask < 2 && online;
+  const speak = origin === "live" && !micOff && !voiceOff && ask < 2 && online;
   const heard = answer?.heardEnglish;
   const label = judging
     ? S.question.thinking

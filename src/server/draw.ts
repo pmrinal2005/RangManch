@@ -21,7 +21,7 @@ const EQUIPMENT: [RegExp, string][] = [
   [/goggle|eye protection/i, "goggles"],
   [/absorbent|spill kit/i, "kit"],
 ];
-const SAFETY_GEAR = /helmet|mask|respirator|harness|extinguisher|glove|goggle|boot|ear ?(plug|muff)|shield|vest|first.?aid|safety/i;
+const SAFETY_GEAR = /helmet|hard ?hat|mask|respirator|harness|lanyard|extinguisher|fire ?blanket|glove|goggle|\bboots?\b|ear ?(plug|muff)|shield|\bvest\b|apron|first.?aid|eye ?wash|life ?jacket|safety/i;
 
 const reviewedCopy = (libraryId: string, id: string): Asset => ({ ...FIXTURE_ASSETS[libraryId], id, reviewed: true });
 const libraryMatch = (e: PlannedEntity) => Object.keys(FIXTURE_ASSETS).find((k) => new RegExp(`\\b${k}\\b`, "i").test(e.nameEn));
@@ -54,7 +54,11 @@ export async function makeAsset(key: Key, storyId: string, assetId: string, repa
     }
   }
 
-  // One model call per request. The client asks once more (repair) at most.
+  // One model call per request, and one repair per drawing per session.
+  if (repair) {
+    if ((session as unknown as Record<string, unknown>)[`repaired:${assetId}`]) throw new Invalid("repair:already-used");
+    await patchSession(storyId, { [`repaired:${assetId}`]: true });
+  }
   const previous = (session as unknown as Record<string, unknown>)[`drawing:${assetId}`];
   const mistaken = (session as unknown as Record<string, string | undefined>)[`clef:${assetId}`];
   const feedback = !repair
@@ -76,7 +80,9 @@ export async function makeAsset(key: Key, storyId: string, assetId: string, repa
     });
     const asset = AssetSchema.parse(toAsset(raw, assetId, e.nameEn));
     // Shared cache: server-generated JSON only, unapproved until a person reviews it.
-    await cachePut(hash, "drawing", raw);
+    // A repair prompted by the browser's own PNG stays in this session: an
+    // untrusted image must not be able to change what other visitors get.
+    if (!(repair && mistaken)) await cachePut(hash, "drawing", raw);
     await remember(storyId, assetId, raw);
     return asset;
   } catch (err) {

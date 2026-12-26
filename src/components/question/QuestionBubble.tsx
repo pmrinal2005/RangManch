@@ -6,8 +6,8 @@ import { useApp } from "@/lib/state/engine";
 export function QuestionBubble() {
   const { story, ask, language } = useApp();
   if (!story) return null;
-  const asker = story.cast.find((m) => m.id === story.question.asker);
-  const text = ask === 1 ? story.question.reask : story.question.text;
+  const { asker, text, reask } = story.question;
+  const who = story.entities.find((m) => m.id === asker);
   return (
     <motion.div
       key={`${ask === 1}-${language}`}
@@ -15,14 +15,14 @@ export function QuestionBubble() {
       initial={{ opacity: 0, y: 40, scale: 0.94 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ type: "spring", stiffness: 320, damping: 28, delay: 0.25 }}
-      className="absolute inset-x-[6%] top-[7%] rounded-stage px-5 pb-4 pt-5 text-center"
+      className="absolute inset-x-[6%] top-[6%] z-10 rounded-stage px-4 pb-3.5 pt-5 text-center"
       style={{ background: story.palette.light, color: story.palette.ink, transformOrigin: "50% 100%" }}
     >
-      <span className="absolute -top-3.5 left-5 rounded-full px-3 py-0.5 text-[14px] font-bold" style={{ background: story.palette.ink, color: story.palette.light }}>
-        {asker?.name}
+      <span className="absolute -top-3.5 left-5 rounded-full px-3 py-0.5 text-meta font-bold" style={{ background: story.palette.ink, color: story.palette.light }}>
+        {who?.nameLocal}
       </span>
-      <p className="text-balance text-[clamp(18px,6.8cqw,28px)] font-semibold !leading-[1.5]">{text}</p>
-      <span aria-hidden className="absolute -bottom-3 left-1/2 size-7 -translate-x-1/2 rotate-45 rounded-md" style={{ background: story.palette.light }} />
+      <p className="text-balance text-[clamp(18px,6.4cqw,26px)] font-semibold !leading-[1.5]">{ask === 1 ? reask : text}</p>
+      <span aria-hidden className="absolute -bottom-2.5 left-1/2 -ml-3 size-6 rotate-45 rounded-md" style={{ background: story.palette.light }} />
     </motion.div>
   );
 }

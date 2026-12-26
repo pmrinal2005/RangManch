@@ -4,39 +4,35 @@ import { S } from "@/lib/strings";
 import { Sheet } from "../common/Sheet";
 import { PageCrop, PageView } from "./PageView";
 
+/** Where the current scene comes from: the crop, and the exact words. */
 export function SourceDrawer({
   open,
   onOpenChange,
   source,
+  image,
   rule,
-  container,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   source: Extraction;
+  image?: string | null;
   rule?: Extraction["rules"][number];
-  container: HTMLElement | null;
 }) {
   const shown = rule ?? source.rules[0];
+  if (!shown) return null;
   return (
-    <Sheet wide open={open} onOpenChange={onOpenChange} title={S.drill.sourceTitle} description={S.drill.sourceSub} container={container}>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1.6fr_1fr]">
-        <figure>
-          <figcaption className="mb-2 text-meta text-text-2">
-            {S.drill.onPage} ({S.drill.page(shown.page)})
-          </figcaption>
-          <PageCrop extraction={source} box={shown.box} />
-        </figure>
-        <div>
-          <p className="mb-2 text-meta text-text-2">{S.drill.words}</p>
-          <p lang="en" className="text-body font-semibold">
-            {shown.text}
-          </p>
-        </div>
-      </div>
-      <PageView extraction={source} active={shown.id} className="mt-5 rounded-btn border border-line-strong" />
+    <Sheet open={open} onOpenChange={onOpenChange} title={S.drill.sourceTitle} description={S.drill.sourceSub} width="md:w-[460px]">
+      <p className="mb-2 text-meta text-text-2">
+        {S.drill.onPage} ({S.drill.page(shown.page)})
+      </p>
+      <PageCrop extraction={source} image={image} box={shown.box} />
+      <p className="mb-1 mt-4 text-meta text-text-2">{S.drill.words}</p>
+      <p lang="en" className="text-[17px] font-bold leading-6">
+        {shown.text}
+      </p>
+      <PageView extraction={source} image={image} active={shown.id} className="mt-5 rounded-btn border border-line-strong" />
       {source.sample && <p className="mt-3 text-meta text-text-2">{S.drill.sampleNote}</p>}
-      <p className="mt-4 text-body font-semibold">{S.drill.label}</p>
+      <p className="mt-4 text-body font-bold">{S.drill.label}</p>
     </Sheet>
   );
 }

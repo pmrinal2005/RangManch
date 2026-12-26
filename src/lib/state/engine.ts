@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
-import { audioUrl, buildStory, fixtureInfo, SAMPLE_PAGE, FIXTURE_IDS, type FixtureId } from "@/fixtures/stories";
-import { FIXTURE_ASSETS } from "@/fixtures/assets";
+import { showcaseAssets, showcaseIn, type Showcase } from "@/fixtures/showcases";
+import { SAMPLE_PAGE } from "@/fixtures/stories";
 import { ApiError, call, delay, within } from "../api";
 import { StagePlayer, type Clip } from "../audio/player";
 import {
@@ -17,32 +17,45 @@ import {
   StatusResponse,
   TranslateResponse,
   TtsResponse,
+  type Answer,
   type Extraction,
   type Lang,
   type Scene,
   type Slot,
   type Story,
+  type Verdict,
 } from "../contracts";
 import { loadStageFont, stageFont } from "../fonts";
-import { drawAssetSquare } from "../render/draw";
+import { CAPTION_SIZE, drawAssetSquare } from "../render/draw";
 import { clearLayoutCache } from "../render/layout";
+import { drawWide } from "../render/poster";
 import { isDrawable, prepareAsset, SKETCH_MS, type AssetMap, type PreparedAsset } from "../render/sketch";
+import { loadRecent, saveRecent, type RecentRecord } from "../storage/recents";
+import { CAPTION_SCALE, settings } from "../storage/settings";
 import { S } from "../strings";
 import {
   IDLE_SLOTS,
   initialState,
+  isLoading,
   reducer,
   type Action,
   type AppState,
   type AssetStatus,
+  type DialogId,
   type FlowEvent,
-  type OptionId,
+  type Origin,
   type SlotStatus,
-  type View,
 } from "./machine";
-import { buildTimeline, lineAt, nextGap, PRESENT, type Timeline } from "./timeline";
+import { buildTimeline, lineAt, nextGap, PRESENT, stillTimeline, type Timeline } from "./timeline";
 
 const HERO_DEADLINE = 10_000;
+/** How long the composer says "Understanding your idea" before it grows into the stage. */
+const HANDOFF_MS = 480;
+const NEW_STORY = "/story/new";
+const MAIN_SLOTS = ["scene-1", "scene-2", "scene-3", "question"] as const;
+const ENDING_SLOTS = ["ending-1", "ending-2"] as const;
+const other = (v: Verdict): Verdict => (v === "safe" ? "unsafe" : "safe");
+
 const PRELUDE_SCENE: Scene = { id: "prelude", slot: "scene-1", backdrop: "stage", place: [], lines: [], noConsequence: false };
 const EMPTY_STORY: Story = {
   id: "empty",
@@ -50,24 +63,28 @@ const EMPTY_STORY: Story = {
   language: "en",
   title: " ",
   brief: " ",
-  palette: { primary: "#8B6CF6", secondary: "#F5B942", accent: "#FF8A3D", sky: "#1A141F", ground: "#4A3040", ink: "#241A2B", light: "#FFF8EA" },
-  cast: [{ id: "none", name: "-", assetId: "none", hero: false }],
-  question: {
-    asker: "none",
-    lineId: "q",
-    text: "-",
-    reaskId: "re",
-    reask: "-",
-    options: [
-      { id: "a", label: "-" },
-      { id: "b", label: "-" },
-    ],
-  },
+  palette: { primary: "#9B82FF", secondary: "#F5B942", accent: "#FF8A3D", sky: "#1A141F", ground: "#4A3040", ink: "#241A2B", light: "#FFF8EA" },
+  entities: [{ id: "none", name: "-", nameLocal: "-", assetId: "none", hero: false }],
+  question: { asker: "none", lineId: "q", text: "-", reaskId: "re", reask: "-", safeLabel: "-", unsafeLabel: "-" },
 };
 
 interface Version {
   story: Story;
   scenes: Record<string, Scene>;
+}
+
+/** A finished story: a showcase, or one saved on this device. It never calls the server. */
+interface StillSource {
+  endings: (verdict: Verdict, lang: Lang) => Scene[];
+  audio: (lineId: string, lang: Lang) => Promise<ArrayBuffer | null>;
+  /** Null when the story only exists in one language. */
+  translate: ((lang: Lang) => Version) | null;
+}
+
+interface SpokenLine {
+  id: string;
+  text: string;
+  who: string;
 }
 
 export class StoryEngine {
@@ -80,27 +97,39 @@ export class StoryEngine {
   timeline: Timeline = this.prelude();
 
   private session = new AbortController();
+  private navigate: (href: string, replace?: boolean) => void = () => undefined;
+  /** The page this story belongs to. Leaving that page ends the story. */
+  private home: string | null = null;
+  private pushTimer: ReturnType<typeof setTimeout> | undefined;
   private clips = new Map<string, Clip | null>();
   private raw = new Map<string, Promise<ArrayBuffer | null>>();
   private versions = new Map<Lang, Version>();
+  private endings: Partial<Record<Verdict, [string, string]>> = {};
   private seen = new Set<string>();
   private lateRepairs = new Map<string, PreparedAsset>();
+  private still: StillSource | null = null;
   private lastLine: string | null = null;
   private advanced = true;
   private waitingFor: Slot | null = null;
-  private showcase: FixtureId | null = null;
   private startedAt = 0;
   private soundLogged = true;
   private toastId = 0;
+  private savedId: string | null = null;
+  private stageWidth = 360;
   /** The last request, kept in memory only, so "Try again" can resend it. */
   private lastTry: (() => void) | null = null;
+  /** A page picked on Home, on its way to the drill. In memory only. */
+  private pendingPage: File | null = null;
+  private dialogPaused = false;
 
   /* ---------- store ---------- */
 
   get = () => this.state;
   subscribe = (fn: () => void) => {
     this.listeners.add(fn);
-    return () => this.listeners.delete(fn);
+    return () => {
+      this.listeners.delete(fn);
+    };
   };
   private dispatch(action: Action): boolean {
     const next = reducer(this.state, action);
@@ -117,7 +146,7 @@ export class StoryEngine {
   }
 
   get reduced(): boolean {
-    return typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    return settings.get().reduceMotion || (typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches);
   }
   get story(): Story {
     return this.state.story ?? EMPTY_STORY;
@@ -125,92 +154,159 @@ export class StoryEngine {
 
   /* ---------- boot ---------- */
 
-  boot(): () => void {
+  boot(navigate: (href: string, replace?: boolean) => void): () => void {
+    this.navigate = navigate;
     const online = () => this.patch({ online: navigator.onLine });
     const hidden = () => {
       if (document.hidden) this.player.pause();
       else if (!this.state.paused) this.player.resume();
     };
-    const back = () => {
-      const view = (new URLSearchParams(location.search).get("view") ?? "home") as View;
-      if (view === "stage") return;
-      if (this.state.view === "stage") this.reset(view, false);
-      else this.patch({ view });
+    const tapped = () => this.player.prime();
+    const closing = (e: BeforeUnloadEvent) => {
+      if (this.generating) e.preventDefault();
     };
     online();
+    this.applySettings();
+    const unsettle = settings.subscribe(() => this.applySettings());
     window.addEventListener("online", online);
     window.addEventListener("offline", online);
+    window.addEventListener("beforeunload", closing);
     document.addEventListener("visibilitychange", hidden);
-    window.addEventListener("popstate", back);
-    const q = new URLSearchParams(location.search).get("view");
-    if (q === "drill" || q === "showcases") this.patch({ view: q });
-    else if (q === "stage") this.url("home", true);
+    document.addEventListener("click", tapped, true);
     const stop = new AbortController();
     void this.loadStatus(stop.signal);
     return () => {
       stop.abort();
+      unsettle();
       window.removeEventListener("online", online);
       window.removeEventListener("offline", online);
+      window.removeEventListener("beforeunload", closing);
       document.removeEventListener("visibilitychange", hidden);
-      window.removeEventListener("popstate", back);
+      document.removeEventListener("click", tapped, true);
     };
   }
 
   private async loadStatus(signal: AbortSignal) {
     try {
-      const status = await call("status", {}, StatusResponse, { signal });
-      this.patch({ status, exhausted: status.quota.left === 0 });
+      const s = await call("status", {}, StatusResponse, { signal });
+      this.patch({ remaining: s.remainingStories, perDay: s.storiesPerDay, products: s.products, sampleServer: s.sample, exhausted: s.remainingStories === 0 });
     } catch {
       // The home screen works without it. Limits are enforced by the server.
     }
   }
 
-  private url(view: View, replace = false) {
-    const q = new URLSearchParams(location.search);
-    if (view === "home") q.delete("view");
-    else q.set("view", view);
-    const next = `${location.pathname}${q.size ? `?${q}` : ""}`;
-    if (next === location.pathname + location.search) return;
-    history[replace ? "replaceState" : "pushState"](null, "", next);
+  private applySettings() {
+    const s = settings.get();
+    this.player.setMuted(!s.sound);
+    this.patch({ muted: !s.sound, captions: s.captions });
+    this.timeline = { ...this.timeline, ...this.look(), captions: this.timeline.question || this.timeline.prelude ? false : s.captions };
   }
 
-  go(view: Exclude<View, "stage">) {
-    if (this.state.view === "stage" || this.state.phase !== "home") this.reset(view);
-    else {
-      this.patch({ view });
-      this.url(view);
+  /** Reader choices that shape the picture but not the story. */
+  private look(): Pick<Timeline, "captionSize" | "reduced"> {
+    // Never below 22 CSS pixels, however narrow the stage is.
+    const readable = (22 * 360) / Math.max(200, this.stageWidth);
+    const size = Math.max(CAPTION_SIZE, readable) * CAPTION_SCALE[settings.get().captionSize];
+    return { captionSize: Math.min(44, size), reduced: this.reduced };
+  }
+  setStageWidth(cssWidth: number) {
+    if (Math.abs(cssWidth - this.stageWidth) < 1) return;
+    this.stageWidth = cssWidth;
+    this.timeline = { ...this.timeline, ...this.look() };
+  }
+
+  /* ---------- moving between pages ---------- */
+
+  /** Called on every route change. A story ends when its page is left. */
+  routeChanged(path: string) {
+    if (this.home && this.home !== path) this.reset();
+  }
+
+  /** True while leaving would throw away work in progress. */
+  get generating(): boolean {
+    const { origin, error, phase, slots } = this.state;
+    if (origin !== "live" || error || phase === "home") return false;
+    return isLoading(phase) || Object.values(slots).includes("drawing");
+  }
+
+  /** Every link asks here first, so a story in progress is never lost by accident. */
+  go(href: string) {
+    if (this.generating) this.patch({ leaveTo: href });
+    else this.navigate(href);
+  }
+  stay() {
+    this.patch({ leaveTo: null });
+  }
+  leave() {
+    const to = this.state.leaveTo ?? "/";
+    this.patch({ leaveTo: null });
+    this.reset();
+    this.navigate(to);
+  }
+  /** The Cancel button: stop everything and go home, no questions asked. */
+  cancelStory() {
+    const back = this.home === "/drill" ? null : "/";
+    this.reset();
+    if (back && location.pathname !== back) this.navigate(back, true);
+  }
+
+  /** A dialog pauses the story behind it, and closing the dialog carries on. */
+  openDialog(dialog: DialogId | null) {
+    this.patch({ dialog });
+    if (dialog && this.canPause && !this.state.paused && !this.state.needsTap) {
+      this.togglePlay();
+      this.dialogPaused = true;
+    } else if (!dialog && this.dialogPaused) {
+      this.dialogPaused = false;
+      if (this.canPause && this.state.paused) this.togglePlay();
     }
   }
+  setLaunch(launch: string | null) {
+    if (launch !== this.state.launch) this.patch({ launch });
+  }
 
-  openHow(open: boolean) {
-    this.patch({ howOpen: open });
-    if (open && this.state.view === "stage" && !this.state.paused) this.togglePlay();
+  holdPage(file: File) {
+    this.pendingPage = file;
+  }
+  takePage(): File | null {
+    const file = this.pendingPage;
+    this.pendingPage = null;
+    return file;
   }
 
   /** Aborts every request, stops audio and clears the stage. */
-  reset(view: Exclude<View, "stage"> = "home", push = true, note: string | null = null) {
+  reset(note: string | null = null) {
+    clearTimeout(this.pushTimer);
     this.session.abort();
     this.session = new AbortController();
     this.player.stop();
     this.assets = {};
     this.versions.clear();
+    this.endings = {};
     this.seen.clear();
     this.lateRepairs.clear();
     this.clips.clear();
     this.waitingFor = null;
-    this.showcase = null;
+    this.still = null;
+    this.savedId = null;
+    this.dialogPaused = false;
     this.advanced = true;
     this.lastLine = null;
+    this.home = null;
     this.timeline = this.prelude();
-    this.flow("RESET", { view, composerNote: note });
-    if (push) this.url(view);
+    this.flow("RESET", { composerNote: note });
+  }
+  private sendHome(note: string | null) {
+    this.reset(note);
+    if (location.pathname !== "/") this.navigate("/", true);
   }
 
-  toast(text: string, tone: "info" | "warn" = "info", seconds?: number) {
+  toast(text: string, tone: "info" | "error" = "info", seconds?: number) {
     const id = ++this.toastId;
     const until = seconds ? Date.now() + seconds * 1000 : undefined;
-    this.patch({ toasts: [...this.state.toasts.filter((t) => t.text !== text).slice(-2), { id, text, tone, until }] });
-    setTimeout(() => this.dismiss(id), (seconds ?? 5) * 1000);
+    // Two at most. The older one gives way.
+    this.patch({ toasts: [...this.state.toasts.filter((t) => t.text !== text).slice(-1), { id, text, tone, until }] });
+    if (tone === "info") setTimeout(() => this.dismiss(id), (seconds ?? 5) * 1000);
   }
   dismiss(id: number) {
     if (this.state.toasts.some((t) => t.id === id)) this.patch({ toasts: this.state.toasts.filter((t) => t.id !== id) });
@@ -229,23 +325,33 @@ export class StoryEngine {
     return this.flow("TAP_MIC", { composerNote: null });
   }
   micOff() {
-    this.flow("MIC_OFF", { composerNote: S.mic.denied });
+    this.flow("MIC_OFF", { composerNote: S.composer.denied });
   }
   startTyping() {
-    this.flow("TYPE", { composerNote: null });
+    if (this.state.phase === "home") this.flow("TYPE");
   }
   cancelInput(note: string | null = null) {
     this.flow("CANCEL", { composerNote: note });
+  }
+  clearNote() {
+    if (this.state.composerNote) this.patch({ composerNote: null });
   }
 
   /* ---------- live story ---------- */
 
   async submitIdea(idea: { audio: Blob; hint?: string } | { text: string }) {
-    if (!this.flow("SEND", { view: "stage", origin: "live", mode: "open", error: false, composerNote: null, optionOrder: this.shuffled() })) return;
+    if (!this.flow("SEND", { origin: "live", mode: "open", error: false, composerNote: null, choiceOrder: this.shuffled(), launch: "composer" })) return;
     this.lastTry = () => void this.submitIdea(idea);
     void this.player.unlock();
-    this.url("stage");
+    this.home = NEW_STORY;
     this.openEmptyStage();
+    // The request is already on its way. Only the change of scenery waits a moment.
+    this.pushTimer = setTimeout(
+      () => {
+        if (location.pathname !== NEW_STORY) this.navigate(NEW_STORY);
+      },
+      this.reduced ? 0 : HANDOFF_MS,
+    );
     const form = new FormData();
     form.set("mode", "open");
     if ("audio" in idea) {
@@ -263,14 +369,14 @@ export class StoryEngine {
       this.mark("brief ready");
       if (brief.status === "unsuitable") {
         this.toast(S.toast.unsuitable);
-        this.reset("home", true, S.toast.unsuitable);
+        this.sendHome(S.toast.unsuitable);
         return;
       }
       if (brief.status === "unheard") {
-        this.reset("home", true, S.mic.empty);
+        this.sendHome(S.composer.empty);
         return;
       }
-      if (this.state.status) this.patch({ status: { ...this.state.status, quota: brief.quota } });
+      this.patch({ remaining: brief.remainingStories });
       await loadStageFont(brief.language, brief.title);
       if (signal.aborted) return;
       this.flow("BRIEF_OK", { brief: { title: brief.title, brief: brief.brief, sample: brief.sample }, language: brief.language });
@@ -281,15 +387,22 @@ export class StoryEngine {
     }
   }
 
+  /** The drill stays on its own page: the stage is its third card. */
   async submitRules(extraction: Extraction) {
-    if (!this.flow("SEND_RULES", { view: "stage", origin: "live", mode: "drill", source: extraction, error: false, optionOrder: this.shuffled() })) return;
+    if (this.state.phase !== "home") this.reset();
+    if (!this.flow("SEND_RULES", { origin: "live", mode: "drill", source: extraction, error: false, choiceOrder: this.shuffled(), launch: null })) return;
     this.lastTry = () => void this.submitRules(extraction);
     void this.player.unlock();
-    this.url("stage");
+    this.home = "/drill";
     this.openEmptyStage();
     const { signal } = this.session;
     try {
-      await this.runSpine(extraction.id, null, signal, extraction.rules.map((r) => r.id));
+      await this.runSpine(
+        extraction.id,
+        null,
+        signal,
+        extraction.rules.map((r) => r.id),
+      );
     } catch (e) {
       this.fail(e);
     }
@@ -298,7 +411,7 @@ export class StoryEngine {
   private openEmptyStage() {
     this.startedAt = performance.now();
     this.soundLogged = false;
-    this.timeline = { ...this.prelude(), reduced: this.reduced };
+    this.timeline = { ...this.prelude(), ...this.look() };
     this.player.startSilent();
   }
 
@@ -340,8 +453,8 @@ export class StoryEngine {
     this.mark("spine ready");
     await loadStageFont(story.language, story.title + story.brief);
     if (signal.aborted) return;
-    const heroes = story.cast.filter((m) => m.hero);
-    const order = [...new Set([...heroes, ...story.cast.filter((m) => !m.hero)].map((m) => m.assetId))];
+    const heroes = story.entities.filter((m) => m.hero);
+    const order = [...new Set([...heroes, ...story.entities.filter((m) => !m.hero)].map((m) => m.assetId))];
     this.flow("SPINE_OK", {
       story,
       mode: story.mode,
@@ -382,10 +495,10 @@ export class StoryEngine {
     void lane(props.filter((_, i) => i % 2 === 0)).catch(() => undefined);
     void lane(props.filter((_, i) => i % 2 === 1)).catch(() => undefined);
 
-    const first = this.loadSlot("scene-1", { part: "scene-1" }, signal);
+    const first = this.loadSlot("scene-1", {}, signal);
     void first
       .then(async () => {
-        for (const slot of ["scene-2", "scene-3", "question"] as const) await this.loadSlot(slot, { part: slot }, signal);
+        for (const slot of ["scene-2", "scene-3", "question"] as const) await this.loadSlot(slot, {}, signal);
       })
       .catch((e) => {
         // Scene 1 reports its own failure below. Later scenes stop the story here.
@@ -471,11 +584,12 @@ export class StoryEngine {
       standIns: { ...this.timeline.standIns, [id]: true },
     };
     // Whoever is drawn on the empty stage should not be sketched twice.
-    const onStage = this.timeline.scene.place.some((q) => this.story.cast.find((m) => m.id === q.ref)?.assetId === id);
+    const onStage = this.timeline.scene.place.some((q) => this.story.entities.find((m) => m.id === q.ref)?.assetId === id);
     if (onStage) this.seen.add(id);
     this.mark(`drawing: ${id}`);
   }
 
+  /** The blind test: can a stranger tell what this is? One repair if not, and no score on screen. */
   private async heroCheck(prepared: PreparedAsset, story: Story, signal: AbortSignal): Promise<boolean> {
     try {
       const canvas = document.createElement("canvas");
@@ -502,25 +616,32 @@ export class StoryEngine {
     this.patch({ slots: { ...this.state.slots, [slot]: status } });
   }
 
-  private async loadSlot(slot: Slot, body: { part: string; option?: OptionId }, signal: AbortSignal) {
-    this.setSlot(slot, "drawing");
-    const story = this.story;
-    const c = this.api("scenes", { storyId: story.id, language: this.state.language, ...body });
-    const { scenes } = await call(c.path, c.body, ScenesResponse, c.opts);
-    if (signal.aborted) return;
+  private async fetchScene(slot: Slot, verdict: Verdict | undefined, signal: AbortSignal, quiet = false): Promise<Scene> {
+    const body = { storyId: this.story.id, language: this.state.language, part: slot, ...(verdict ? { verdict } : {}) };
+    const c = this.api("scenes", body);
+    const { scenes } = await call(c.path, c.body, ScenesResponse, quiet ? { signal } : c.opts);
     const scene = scenes.find((s) => s.slot === slot);
     if (!scene) throw new ApiError("bad-response", "scenes", slot);
-    this.addScenes([scene]);
+    return scene;
+  }
+
+  private async loadSlot(slot: Slot, { verdict }: { verdict?: Verdict }, signal: AbortSignal): Promise<string | null> {
+    this.setSlot(slot, "drawing");
+    const scene = await this.fetchScene(slot, verdict, signal);
+    if (signal.aborted) return null;
+    this.learnScenes([scene]);
+    this.patch({ slotScene: { ...this.state.slotScene, [slot]: scene.id } });
     await this.voice(this.linesOf(scene), signal);
-    if (signal.aborted) return;
+    if (signal.aborted) return null;
     if (this.state.slots[slot] === "drawing") this.setSlot(slot, "ready");
     this.mark(`${slot} ready`);
     if (this.waitingFor === slot) this.enter(slot);
+    return scene.id;
   }
 
-  private addScenes(scenes: Scene[]) {
+  /** Adds scenes after checking their references. They stay off the timeline until a slot points at them. */
+  private learnScenes(scenes: Scene[]) {
     const byId = { ...this.state.scenes };
-    const slotScene = { ...this.state.slotScene };
     for (const scene of scenes) {
       const bad = checkSceneRefs(this.story, scene);
       if (bad.length) {
@@ -528,12 +649,11 @@ export class StoryEngine {
         throw new ApiError("bad-response", "scenes", bad[0]);
       }
       byId[scene.id] = scene;
-      slotScene[scene.slot] = scene.id;
     }
-    this.patch({ scenes: byId, slotScene });
+    this.patch({ scenes: byId });
   }
 
-  private linesOf(scene: Scene): { id: string; text: string; who: string }[] {
+  private linesOf(scene: Scene): SpokenLine[] {
     const q = this.story.question;
     return scene.slot === "question" ? [...scene.lines, { id: q.reaskId, text: q.reask, who: q.asker }] : scene.lines;
   }
@@ -542,16 +662,19 @@ export class StoryEngine {
     return `${lang}:${lineId}`;
   }
 
-  private async voice(lines: { id: string; text: string; who: string }[], signal: AbortSignal, lang = this.state.language, story = this.story) {
+  private async voice(lines: SpokenLine[], signal: AbortSignal, lang = this.state.language, story = this.story, quiet = false) {
+    const { still } = this;
     await Promise.all(
       lines.map(async (line) => {
         const key = this.clipKey(line.id, lang);
         if (this.clips.get(key)) return;
         let clip: Clip | null = null;
         try {
-          const job = this.showcase ? this.showcaseAudio(this.showcase, lang as Lang, line.id) : this.requestVoice(line, story, lang as Lang);
-          const data = await within(job, this.showcase ? 6000 : 25_000, null);
+          const job = still ? still.audio(line.id, lang as Lang) : this.requestVoice(line, story, lang as Lang, quiet);
+          const data = await within(job, still ? 6000 : 25_000, null);
           clip = data ? await within(this.player.decode(data), 4000, null) : null;
+          // The encoded voice is kept for "Recent". The mic recording never is.
+          if (clip && data && !still) clip.data = data;
         } catch (e) {
           if (e instanceof ApiError && e.kind === "aborted") return;
         }
@@ -560,9 +683,9 @@ export class StoryEngine {
     );
   }
 
-  private async requestVoice(line: { id: string; text: string; who: string }, story: Story, language: Lang): Promise<ArrayBuffer | null> {
+  private async requestVoice(line: SpokenLine, story: Story, language: Lang, quiet: boolean): Promise<ArrayBuffer | null> {
     const c = this.api("tts", { storyId: story.id, language, lineId: line.id, text: line.text, speaker: line.who });
-    const res = await call(c.path, c.body, TtsResponse, c.opts);
+    const res = await call(c.path, c.body, TtsResponse, quiet ? { signal: c.opts.signal } : c.opts);
     if (res.audioBase64) {
       const bin = atob(res.audioBase64);
       const out = new Uint8Array(bin.length);
@@ -581,14 +704,15 @@ export class StoryEngine {
     const arrivals: Record<string, number> = {};
     let fresh = 0;
     for (const place of [...scene.place].sort((a, b) => a.z - b.z)) {
-      const id = story.cast.find((m) => m.id === place.ref)?.assetId;
+      const id = story.entities.find((m) => m.id === place.ref)?.assetId;
       if (!id || !this.assets[id] || id in arrivals) continue;
       // Anything the audience has not seen yet sketches itself in.
       arrivals[id] = this.seen.has(id) ? PRESENT : 60 + fresh++ * 220;
       this.seen.add(id);
     }
     for (const id of Object.keys(this.assets)) if (!(id in arrivals)) arrivals[id] = PRESENT;
-    return { ...buildTimeline(scene, story, clips, { font: stageFont(lang), arrivals, reduced: this.reduced }), lang };
+    const { captionSize, reduced } = this.look();
+    return { ...buildTimeline(scene, story, clips, { font: stageFont(lang), arrivals, reduced, captions: this.state.captions }), lang, captionSize };
   }
 
   private enter(slot: Slot) {
@@ -601,8 +725,8 @@ export class StoryEngine {
       return;
     }
     this.waitingFor = null;
-    this.lateRepairs.forEach((asset, key) => (this.assets = { ...this.assets, [key]: asset }));
     if (this.lateRepairs.size) {
+      this.lateRepairs.forEach((asset, key) => (this.assets = { ...this.assets, [key]: asset }));
       this.lateRepairs.clear();
       this.patch({ assetTick: this.state.assetTick + 1 });
     }
@@ -618,6 +742,7 @@ export class StoryEngine {
       if (again) scene = { ...scene, lines: [{ id: q.reaskId, who: q.asker, text: q.reask, emotion: "worried" }] };
       if (this.state.phase === "playing") this.flow("ASK", patch);
       else this.patch(patch);
+      // The question has its own bubble, so it is not captioned twice.
       this.timeline = { ...this.timelineFor(scene), captions: false, question: { asker: q.asker, tiltFrom: again ? 0 : undefined } };
     } else {
       this.patch(patch);
@@ -625,13 +750,19 @@ export class StoryEngine {
       const tone = slot.startsWith("ending") && (verdict === "safe" || verdict === "unsafe") ? verdict : undefined;
       this.timeline = { ...this.timelineFor(scene), tone };
     }
-    this.patch({ soundMissing: this.timeline.lines.some((l) => !l.voiced) });
+    this.patch({ soundMissing: this.player.deaf || this.timeline.lines.some((l) => !l.voiced) });
     this.lastLine = null;
     this.advanced = false;
     this.player.play(this.timeline, Object.fromEntries(this.timeline.lines.map((l) => [l.id, this.clips.get(this.clipKey(l.id)) ?? undefined])));
     if (!this.soundLogged) {
       this.soundLogged = true;
       this.mark("first sound");
+    }
+    if (this.player.waiting) {
+      // Opened from a link: show the finished scene behind "Tap to play", not an empty one.
+      this.timeline = { ...this.timeline, arrivals: Object.fromEntries(Object.keys(this.timeline.arrivals).map((id) => [id, PRESENT])) };
+      this.patch({ needsTap: true });
+      return;
     }
     setTimeout(() => {
       if (this.player.blocked && !this.state.paused) this.patch({ needsTap: true });
@@ -643,11 +774,12 @@ export class StoryEngine {
     const t = this.player.now();
     const tl = this.timeline;
     if (tl.prelude) return t;
+    if (this.player.deaf && !this.state.soundMissing) this.patch({ soundMissing: true });
     const line = lineAt(tl, t);
     const key = line?.id ?? null;
     if (key !== this.lastLine) {
       this.lastLine = key;
-      const name = line && line.who !== "narrator" ? (this.story.cast.find((m) => m.id === line.who)?.name ?? null) : null;
+      const name = line && line.who !== "narrator" ? (this.story.entities.find((m) => m.id === line.who)?.nameLocal ?? null) : null;
       this.patch({
         speaking: line && line.who !== "narrator" ? line.who : null,
         said: line ? { who: name, text: line.text } : this.state.said,
@@ -673,51 +805,54 @@ export class StoryEngine {
       if (this.state.answer?.verdict === "safe") this.timeline = { ...this.timeline, confettiFrom: this.player.now() };
       this.setSlot("ending-2", "played");
       this.flow("FINISH", { speaking: null });
+      void this.keepStory();
     }
   }
 
   /* ---------- question ---------- */
 
-  private shuffled(): [OptionId, OptionId] {
-    return Math.random() < 0.5 ? ["a", "b"] : ["b", "a"];
+  private shuffled(): [Verdict, Verdict] {
+    return Math.random() < 0.5 ? ["safe", "unsafe"] : ["unsafe", "safe"];
   }
 
-  async answer(reply: { option: OptionId } | { audio: Blob }) {
+  /** The server decides. A finished story already knows where each button leads. */
+  async answer(reply: { choice: Verdict } | { audio: Blob }) {
     if (!this.flow("JUDGE", { answer: null })) return;
     const { signal } = this.session;
     const t = this.player.now();
     if (this.timeline.question) this.timeline = { ...this.timeline, question: { ...this.timeline.question, thinkingFrom: t } };
+    if ("choice" in reply) this.patch({ chosen: reply.choice });
     try {
       const pause = delay(700, signal);
-      let result;
-      if (this.showcase) {
-        if (!("option" in reply)) return;
-        const safe = fixtureInfo(this.showcase).safe === reply.option;
-        result = { verdict: safe ? ("safe" as const) : ("unsafe" as const), option: reply.option, heardEnglish: null };
+      let result: Answer;
+      if (this.still) {
+        if (!("choice" in reply)) throw new ApiError("bad-request", "answer", "audio");
+        result = { verdict: reply.choice, heardEnglish: null };
       } else {
         const form = new FormData();
         form.set("storyId", this.story.id);
         form.set("language", String(this.state.language));
         form.set("attempt", String(this.state.ask));
-        if ("option" in reply) form.set("option", reply.option);
+        if ("choice" in reply) form.set("choice", reply.choice);
         else form.set("audio", reply.audio, reply.audio.type.includes("mp4") ? "answer.m4a" : "answer.webm");
         const c = this.api("answer", form);
         result = await call(c.path, c.body, AnswerResponse, c.opts);
       }
       await pause;
       if (signal.aborted) return;
-      if (result.verdict === "unclear") {
+      const { verdict } = result;
+      if (verdict === "unclear") {
         if (this.state.ask === 0) {
-          this.flow("UNCLEAR", { ask: 1, answer: result });
+          this.flow("UNCLEAR", { ask: 1, answer: result, chosen: null });
           this.enter("question");
         } else {
           this.stopThinking();
-          this.flow("UNCLEAR_AGAIN", { ask: 2, answer: result });
+          this.flow("UNCLEAR_AGAIN", { ask: 2, answer: result, chosen: null });
         }
         return;
       }
-      this.patch({ answer: result, chosen: result.option });
-      await Promise.all([this.loadEndings(result.option, signal), delay(result.heardEnglish ? 1900 : 700, signal)]);
+      this.patch({ answer: result, chosen: verdict });
+      await Promise.all([this.loadEndings(verdict, signal), delay(result.heardEnglish ? 1900 : 700, signal)]);
       if (signal.aborted) return;
       this.stopThinking();
       this.flow("RESOLVE");
@@ -726,7 +861,8 @@ export class StoryEngine {
       if (signal.aborted) return;
       this.stopThinking();
       this.flow("JUDGE_FAILED", { chosen: null, answer: null });
-      this.explain(e);
+      if (this.still) this.toast(S.toast.endingMissing);
+      else this.explain(e);
     }
   }
 
@@ -735,23 +871,96 @@ export class StoryEngine {
     if (q) this.timeline = { ...this.timeline, question: { ...q, thinkingFrom: undefined } };
   }
 
-  private async loadEndings(option: OptionId | null, signal: AbortSignal) {
-    // Another answer means other endings, so the old tiles are cleared first.
+  private async loadEndings(verdict: Verdict, signal: AbortSignal) {
+    // Another answer means other endings, so the old tiles go back behind the curtain first.
     const slotScene = { ...this.state.slotScene };
     delete slotScene["ending-1"];
     delete slotScene["ending-2"];
     this.patch({ slotScene, slots: { ...this.state.slots, question: "played", "ending-1": "waiting", "ending-2": "waiting" } });
-    if (this.showcase) {
-      const kind = this.state.answer?.verdict === "safe" ? "safe" : "unsafe";
-      const { scenes } = buildStory(this.showcase, this.state.language ?? undefined);
-      const pair = [scenes[`${kind}1`], scenes[`${kind}2`]];
-      this.addScenes(pair);
-      await this.voice(pair.flatMap((s) => s.lines), signal);
-      if (!signal.aborted) this.patch({ slots: { ...this.state.slots, "ending-1": "ready", "ending-2": "ready" } });
+
+    let pair = this.endings[verdict];
+    if (!pair && this.still) {
+      const scenes = this.still.endings(verdict, this.state.language ?? this.story.language);
+      if (scenes.length < 2) throw new ApiError("unavailable", "ending");
+      this.learnScenes(scenes);
+      pair = [scenes[0].id, scenes[1].id];
+    }
+    if (pair) {
+      await this.voice(
+        pair.flatMap((id) => this.state.scenes[id].lines),
+        signal,
+      );
+      if (signal.aborted) return;
+      this.endings[verdict] = pair;
+      this.patch({
+        slotScene: { ...this.state.slotScene, "ending-1": pair[0], "ending-2": pair[1] },
+        slots: { ...this.state.slots, "ending-1": "ready", "ending-2": "ready" },
+      });
       return;
     }
-    const opt = option ?? "a";
-    await Promise.all((["ending-1", "ending-2"] as const).map((s) => this.loadSlot(s, { part: s, option: opt }, signal)));
+    const ids = await Promise.all(ENDING_SLOTS.map((s) => this.loadSlot(s, { verdict }, signal)));
+    if (ids[0] && ids[1]) this.endings[verdict] = [ids[0], ids[1]];
+  }
+
+  /* ---------- saving on this device ---------- */
+
+  /** Finished open stories go to "Recent". Drills, recordings and transcripts never do. */
+  private async keepStory() {
+    const { origin, mode, answer, language } = this.state;
+    if (origin !== "live" || mode !== "open" || !language || !answer || answer.verdict === "unclear") return;
+    const { signal } = this.session;
+    this.savedId ??= `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    await this.writeRecord(this.savedId);
+    const missing = other(answer.verdict);
+    if (signal.aborted || this.endings[missing]) return;
+    // Fetch the road not taken as well, so a replay can go either way offline.
+    try {
+      const scenes = await Promise.all(ENDING_SLOTS.map((s) => this.fetchScene(s, missing, signal, true)));
+      if (signal.aborted || this.state.language !== language) return;
+      this.learnScenes(scenes);
+      await this.voice(
+        scenes.flatMap((s) => s.lines),
+        signal,
+        language,
+        this.story,
+        true,
+      );
+      if (signal.aborted || this.state.language !== language || !this.savedId) return;
+      this.endings[missing] = [scenes[0].id, scenes[1].id];
+      await this.writeRecord(this.savedId);
+    } catch {
+      // The replay then offers only the ending that was seen.
+    }
+  }
+
+  private async writeRecord(id: string) {
+    const { story, scenes, slotScene, language, brief } = this.state;
+    const main = MAIN_SLOTS.map((s) => scenes[slotScene[s] ?? ""]);
+    if (!story || !language || main.some((s) => !s)) return;
+    const pick = (v: Verdict) => this.endings[v]?.map((sid) => scenes[sid]);
+    const endings = { safe: pick("safe"), unsafe: pick("unsafe") };
+    const lines = [...main, ...(endings.safe ?? []), ...(endings.unsafe ?? [])].flatMap((s) => this.linesOf(s));
+    const audio: Record<string, ArrayBuffer> = {};
+    for (const l of lines) {
+      const data = this.clips.get(this.clipKey(l.id, language))?.data;
+      if (data) audio[l.id] = data;
+    }
+    const assets = Object.values(this.assets).flatMap((a) => (a ? [a.asset] : []));
+    await saveRecent({ id, savedAt: Date.now(), sample: Boolean(brief?.sample), story, scenes: main, endings, assets, audio }, this.thumbnail(story, main[0]));
+  }
+
+  private thumbnail(story: Story, scene: Scene): string {
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = 144;
+      canvas.height = 96;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return "";
+      drawWide(ctx, story, this.assets, stillTimeline(scene, story), 1, { x: 180, y: 226, h: 330 });
+      return canvas.toDataURL("image/webp", 0.8);
+    } catch {
+      return "";
+    }
   }
 
   /* ---------- controls ---------- */
@@ -771,12 +980,22 @@ export class StoryEngine {
     this.patch({ needsTap: false });
   }
   toggleMute() {
-    const muted = !this.state.muted;
-    this.player.setMuted(muted);
-    this.patch({ muted });
+    settings.set({ sound: this.state.muted });
+  }
+  toggleCaptions() {
+    settings.set({ captions: !this.state.captions });
   }
   get canReplay() {
-    return !["briefing", "spine", "drawing", "showcase", "judging", "home"].includes(this.state.phase);
+    const { phase } = this.state;
+    return !isLoading(phase) && phase !== "judging" && phase !== "home" && phase !== "recording" && phase !== "typing";
+  }
+  /** Something is moving that could be paused. */
+  get canPause() {
+    return ["playing", "question", "ending"].includes(this.state.phase);
+  }
+  /** Stories saved on this device exist in one language. Everything else can switch. */
+  get canSwitch() {
+    return this.canReplay && !this.state.translating && (!this.still || this.still.translate !== null);
   }
   replayScene() {
     if (this.canReplay && !this.state.holding) this.jump(this.state.slot);
@@ -796,7 +1015,7 @@ export class StoryEngine {
   }
   /** From the first scene, with the same drawings. The question is asked afresh. */
   watchAgain() {
-    if (!this.flow("TO_SCENE", { ask: 0, chosen: null, answer: null, optionOrder: this.state.optionOrder })) return;
+    if (!this.flow("TO_SCENE", { ask: 0, chosen: null, answer: null })) return;
     this.patch({ slots: { ...this.state.slots, "scene-2": "ready", "scene-3": "ready", question: "ready", "ending-1": "waiting", "ending-2": "waiting" } });
     this.enter("scene-1");
   }
@@ -805,8 +1024,7 @@ export class StoryEngine {
 
   async setLanguage(lang: Lang) {
     const from = this.state.language;
-    if (!from || lang === from || this.state.translating || !this.state.story) return;
-    if (!this.canReplay) return;
+    if (!from || lang === from || !this.state.story || !this.canSwitch) return;
     const { signal } = this.session;
     this.versions.set(from, { story: this.story, scenes: this.state.scenes });
     this.patch({ translating: lang });
@@ -814,9 +1032,9 @@ export class StoryEngine {
       const wanted = Object.keys(this.state.scenes);
       let next = this.versions.get(lang);
       if (!next || wanted.some((id) => !next?.scenes[id])) {
-        if (this.showcase) {
-          const b = buildStory(this.showcase, lang);
-          next = { story: b.story, scenes: b.scenes };
+        if (this.still) {
+          if (!this.still.translate) throw new ApiError("unavailable", "translate");
+          next = this.still.translate(lang);
         } else {
           const c = this.api("translate", { storyId: this.story.id, language: lang, sceneIds: wanted });
           const res = await call(c.path, c.body, TranslateResponse, c.opts);
@@ -836,13 +1054,12 @@ export class StoryEngine {
       ]);
       if (signal.aborted) return;
       this.versions.set(lang, v);
-      const scenes = Object.fromEntries(wanted.map((id) => [id, v.scenes[id]]));
       clearLayoutCache();
       this.patch({
         translating: null,
         language: lang,
         story: v.story,
-        scenes,
+        scenes: Object.fromEntries(wanted.map((id) => [id, v.scenes[id]])),
         brief: this.state.brief ? { ...this.state.brief, title: v.story.title, brief: v.story.brief } : null,
       });
       if (this.state.phase === "judging") return;
@@ -852,15 +1069,13 @@ export class StoryEngine {
     } catch {
       if (signal.aborted) return;
       this.patch({ translating: null });
-      this.toast(S.toast.translate, "warn");
+      this.toast(S.toast.translate, "error");
     }
   }
 
-  /* ---------- showcases: bundled data, no API calls ---------- */
+  /* ---------- finished stories: no API calls ---------- */
 
-  private showcaseAudio(id: FixtureId, lang: Lang, lineId: string): Promise<ArrayBuffer | null> {
-    const url = audioUrl(id, lang, lineId);
-    if (!url) return Promise.resolve(null);
+  private file(url: string): Promise<ArrayBuffer | null> {
     let job = this.raw.get(url);
     if (!job) {
       job = fetch(url)
@@ -875,49 +1090,81 @@ export class StoryEngine {
   }
 
   /** Keeps every showcase playable after the network goes away. */
-  async preloadShowcases() {
+  async preloadShowcases(list: Showcase[]) {
     const net = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
     if (net?.saveData) return;
-    for (const id of FIXTURE_IDS) {
-      const { native } = fixtureInfo(id);
-      const { story, scenes } = buildStory(id);
-      const lines = [...Object.values(scenes).flatMap((s) => s.lines.map((l) => l.id)), story.question.reaskId];
-      await Promise.all(lines.map((l) => this.showcaseAudio(id, native, l)));
-    }
+    for (const s of list) await Promise.all(Object.values(s.audio).map((url) => (url ? this.file(url) : null)));
   }
 
-  async openShowcase(id: FixtureId) {
-    if (this.state.phase !== "home") this.reset("home", false);
-    void this.player.unlock();
-    const { story, scenes } = buildStory(id);
-    const order = [...new Set(story.cast.map((m) => m.assetId))];
-    this.showcase = id;
-    const main = ["s1", "s2", "s3", "q"].map((k) => scenes[k]);
-    this.flow("OPEN_SHOWCASE", {
-      view: "stage",
-      origin: "showcase",
+  async openShowcase(s: Showcase, audioFor: (lineId: string, lang: Lang) => string | null) {
+    const still: StillSource = {
+      endings: (v, lang) => {
+        const { scenes } = showcaseIn(s, lang);
+        return [scenes[`${v}1`], scenes[`${v}2`]];
+      },
+      audio: (lineId, lang) => {
+        const url = audioFor(lineId, lang);
+        return url ? this.file(url) : Promise.resolve(null);
+      },
+      translate: (lang) => showcaseIn(s, lang),
+    };
+    const main = Object.values(s.scenes).filter((c) => (MAIN_SLOTS as readonly Slot[]).includes(c.slot));
+    await this.playStill(still, { path: `/showcase/${s.slug}`, origin: "showcase", story: s.story, main, assets: showcaseAssets(s), sample: false });
+  }
+
+  /** False when there is no such story on this device. */
+  async openReplay(id: string): Promise<boolean> {
+    const path = `/story/${id}`;
+    if (this.state.phase !== "home") this.reset();
+    this.home = path;
+    const rec: RecentRecord | null = await loadRecent(id);
+    if (this.home !== path) return true; // the visitor has already moved on
+    if (!rec) return false;
+    const still: StillSource = {
+      endings: (v) => rec.endings[v] ?? [],
+      audio: (lineId) => Promise.resolve(rec.audio[lineId] ?? null),
+      translate: null,
+    };
+    const assets: AssetMap = Object.fromEntries(rec.assets.map((a) => [a.id, prepareAsset(a)]));
+    await this.playStill(still, { path, origin: "replay", story: rec.story, main: rec.scenes, assets, sample: rec.sample });
+    return true;
+  }
+
+  private async playStill(
+    still: StillSource,
+    { path, origin, story, main, assets, sample }: { path: string; origin: Origin; story: Story; main: Scene[]; assets: AssetMap; sample: boolean },
+  ) {
+    if (this.state.phase !== "home" || this.still) this.reset();
+    this.home = path;
+    this.still = still;
+    const order = [...new Set(story.entities.map((m) => m.assetId))];
+    this.flow("OPEN_STILL", {
+      origin,
       mode: story.mode,
       story,
       language: story.language,
-      brief: { title: story.title, brief: story.brief, sample: false },
+      brief: { title: story.title, brief: story.brief, sample },
       source: story.mode === "drill" ? SAMPLE_PAGE : null,
       assetOrder: order,
-      assetStatus: Object.fromEntries(order.map((a) => [a, "ready"])),
+      assetStatus: Object.fromEntries(order.map((a) => [a, assets[a] ? "ready" : "simple"])),
       scenes: Object.fromEntries(main.map((s) => [s.id, s])),
       slotScene: Object.fromEntries(main.map((s) => [s.slot, s.id])),
       slots: { ...IDLE_SLOTS, "scene-1": "drawing", "scene-2": "ready", "scene-3": "ready", question: "ready" },
-      optionOrder: this.shuffled(),
+      choiceOrder: this.shuffled(),
       error: false,
     });
-    this.url("stage");
     this.openEmptyStage();
-    this.assets = showcaseAssets(id);
+    this.assets = assets;
+    this.lastTry = null;
     const { signal } = this.session;
     try {
       await loadStageFont(story.language, story.title);
       if (signal.aborted) return;
       this.showTitle(story.title, story.brief, story.language);
-      await this.voice(main.flatMap((s) => this.linesOf(s)), signal);
+      await this.voice(
+        main.flatMap((s) => this.linesOf(s)),
+        signal,
+      );
       // Long enough to read the title, short enough not to feel like loading.
       await delay(Math.max(0, 1300 - (performance.now() - this.startedAt)), signal);
       this.setSlot("scene-1", "ready");
@@ -935,26 +1182,30 @@ export class StoryEngine {
   }
   retry() {
     const again = this.lastTry;
-    this.reset("home", false);
+    this.reset();
     again?.();
   }
 
   private explain(e: unknown) {
     const kind = e instanceof ApiError ? e.kind : "network";
     if (kind === "aborted") return;
-    this.toast(kind === "bad-request" ? S.toast.bad : kind === "network" ? S.toast.network : S.toast.generic, "warn");
+    this.toast(kind === "bad-request" ? S.toast.bad : kind === "network" ? S.toast.network : S.toast.generic, "error");
   }
 
   private fail(e: unknown) {
     if (this.session.signal.aborted || (e instanceof ApiError && e.kind === "aborted")) return;
     if (!(e instanceof ApiError)) console.warn("[rangmanch] story stopped:", e);
     if (e instanceof ApiError && e.kind === "quota") {
-      const status = this.state.status;
-      this.reset("home");
-      this.patch({ exhausted: true, status: status ? { ...status, quota: { ...status.quota, left: 0 } } : null });
+      this.sendHome(null);
+      this.patch({ exhausted: true, remaining: 0 });
       return;
     }
     this.explain(e);
+    if (this.home === NEW_STORY && location.pathname === "/") {
+      // It failed before the stage opened. Stay here, with the words still in the box.
+      this.reset();
+      return;
+    }
     this.session.abort();
     this.session = new AbortController();
     // The stage stays lit behind the message.
@@ -967,20 +1218,8 @@ export class StoryEngine {
   }
 }
 
-const preparedShowcases = new Map<FixtureId, AssetMap>();
-export function showcaseAssets(id: FixtureId): AssetMap {
-  let map = preparedShowcases.get(id);
-  if (!map) {
-    const { story } = buildStory(id);
-    map = Object.fromEntries(story.cast.map((m) => [m.assetId, prepareAsset(FIXTURE_ASSETS[m.assetId])]));
-    preparedShowcases.set(id, map);
-  }
-  return map;
-}
-
 export const engine = new StoryEngine();
 
 export function useApp(): AppState {
   return useSyncExternalStore(engine.subscribe, engine.get, () => initialState);
 }
-

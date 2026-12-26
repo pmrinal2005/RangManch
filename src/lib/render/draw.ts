@@ -1,4 +1,4 @@
-import type { CastMember, Emotion, Palette, Placement, Story } from "../contracts";
+import type { Entity, Emotion, Palette, Placement, Story } from "../contracts";
 import { assetBox, envelopeAt, lineAt, PRESENT, type TimedLine, type Timeline } from "../state/timeline";
 import { backdropLayer, drawRain, H, W } from "./backdrops";
 import { layoutText, roundRect } from "./layout";
@@ -172,7 +172,7 @@ export function drawFigure(ctx: Ctx, p: PreparedAsset, palette: Palette, s: Figu
 }
 
 /** A labelled stand-in for a drawing that is late or could not be drawn. */
-function drawSimpleShape(ctx: Ctx, member: CastMember, tl: Timeline, palette: Palette, place: Placement, open: number) {
+function drawSimpleShape(ctx: Ctx, member: Entity, tl: Timeline, palette: Palette, place: Placement, open: number) {
   const w = member.hero ? 96 : 74;
   const h = member.hero ? 122 : 66;
   const lift = open * 5;
@@ -198,7 +198,7 @@ function drawSimpleShape(ctx: Ctx, member: CastMember, tl: Timeline, palette: Pa
     ctx.fill();
   }
   const font = `600 17px ${tl.font}`;
-  const block = layoutText(ctx, member.name, font, 17, w - 10, 1.4);
+  const block = layoutText(ctx, member.nameLocal, font, 17, w - 10, 1.4);
   ctx.font = font;
   ctx.fillStyle = palette.ink;
   ctx.textAlign = "center";
@@ -207,8 +207,36 @@ function drawSimpleShape(ctx: Ctx, member: CastMember, tl: Timeline, palette: Pa
   ctx.restore();
 }
 
+/** A dashed figure that keeps the place of whoever is still being drawn. */
+function drawOutline(ctx: Ctx, member: Entity, tl: Timeline, x: number, y: number, tMs: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.strokeStyle = "rgba(255,240,215,0.62)";
+  ctx.lineWidth = 2.5;
+  ctx.setLineDash([7, 7]);
+  ctx.lineDashOffset = -tMs / 60;
+  ctx.beginPath();
+  ctx.arc(0, -104, 25, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-36, 0);
+  ctx.quadraticCurveTo(-42, -74, 0, -74);
+  ctx.quadraticCurveTo(42, -74, 36, 0);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  ctx.ellipse(0, 2, 46, 8, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.font = `600 17px ${tl.font}`;
+  ctx.fillStyle = "rgba(255,243,223,0.9)";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(member.nameLocal, 0, -30);
+  ctx.restore();
+}
+
 function drawPlacement(ctx: Ctx, story: Story, assets: AssetMap, tl: Timeline, tMs: number, place: Placement, line?: TimedLine) {
-  const member = story.cast.find((c) => c.id === place.ref);
+  const member = story.entities.find((c) => c.id === place.ref);
   if (!member) return;
   const still = tl.reduced;
   const speaking = line?.who === place.ref;
@@ -227,15 +255,7 @@ function drawPlacement(ctx: Ctx, story: Story, assets: AssetMap, tl: Timeline, t
   }
   const since = arrival === undefined ? -1 : tMs - arrival;
   if (tl.prelude && (!prepared || since < 0)) {
-    // A chalk mark on the floor keeps the place of whoever is still being drawn.
-    ctx.save();
-    ctx.strokeStyle = "rgba(255,240,215,0.55)";
-    ctx.lineWidth = 2.5;
-    ctx.setLineDash([7, 7]);
-    ctx.beginPath();
-    ctx.ellipse(x, y, 40, 9, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
+    drawOutline(ctx, member, tl, x, y, still ? 0 : tMs);
     return;
   }
   if (prepared && since < 0 && !tl.standIns?.[member.assetId]) return; // about to sketch itself in
@@ -272,13 +292,18 @@ function drawPlacement(ctx: Ctx, story: Story, assets: AssetMap, tl: Timeline, t
   ctx.restore();
 }
 
+/** Everyone in a scene, back to front. Used by posters, which bring their own camera. */
+export function drawPlaces(ctx: Ctx, story: Story, assets: AssetMap, tl: Timeline, tMs: number) {
+  for (const place of [...tl.scene.place].sort((a, b) => a.z - b.z)) drawPlacement(ctx, story, assets, tl, tMs, place);
+}
+
 interface Camera {
   cx: number;
   cy: number;
   zoom: number;
 }
 function headOf(story: Story, assets: AssetMap, place: Placement): { x: number; y: number } {
-  const id = story.cast.find((c) => c.id === place.ref)?.assetId;
+  const id = story.entities.find((c) => c.id === place.ref)?.assetId;
   const a = id ? assets[id]?.asset : undefined;
   return { x: place.x + place.travel * 0.5, y: place.y - (a ? a.h * place.scale : 120) };
 }
@@ -294,9 +319,9 @@ function cameraAt(story: Story, assets: AssetMap, tl: Timeline, tMs: number): Ca
   const halfH = H / 2 / zoom;
   const clampTo = (v: number, half: number, size: number) => Math.min(size - half, Math.max(half, v));
   if (tl.question) {
-    // Keep the asker's face clear of the bubble above it.
+    // Keep the asker's face between the bubble above and the answer dock below.
     const from = H / 2 + LIFT;
-    const to = Math.min(H + LIFT - halfH, Math.max(halfH, head.y + 60));
+    const to = Math.min(H + LIFT - halfH, Math.max(halfH, head.y + 90));
     return { zoom, cx: clampTo(W / 2 + (head.x - W / 2) * k, halfW, W), cy: from + (to - from) * k };
   }
   return {
@@ -308,11 +333,12 @@ function cameraAt(story: Story, assets: AssetMap, tl: Timeline, tMs: number): Ca
 
 function drawCaption(ctx: Ctx, story: Story, assets: AssetMap, tl: Timeline, tMs: number, cam: Camera, line: TimedLine) {
   const p = story.palette;
-  const font = `600 ${CAPTION_SIZE}px ${tl.font}`;
+  const size = tl.captionSize ?? CAPTION_SIZE;
+  const font = `600 ${size}px ${tl.font}`;
   const padX = 14;
   const maxText = W - SAFE_X * 2 - padX * 2;
-  const block = layoutText(ctx, line.text, font, CAPTION_SIZE, maxText);
-  const speaker = story.cast.find((c) => c.id === line.who);
+  const block = layoutText(ctx, line.text, font, size, maxText);
+  const speaker = story.entities.find((c) => c.id === line.who);
   const place = tl.scene.place.find((q) => q.ref === line.who);
   const w = Math.max(block.width + padX * 2, 120);
   const h = block.height + 18;
@@ -357,16 +383,17 @@ function drawCaption(ctx: Ctx, story: Story, assets: AssetMap, tl: Timeline, tMs
     ctx.fillRect(tx - 9, y + h - 6, 18, 6.5);
   }
   if (speaker) {
-    const tagFont = `700 15px ${tl.font}`;
-    ctx.font = tagFont;
-    const tw = ctx.measureText(speaker.name).width + 20;
-    roundRect(ctx, x + 12, y - 15, tw, 26, 13);
+    const tag = Math.max(15, size * 0.6);
+    const th = tag * 1.7;
+    ctx.font = `700 ${tag}px ${tl.font}`;
+    const tw = ctx.measureText(speaker.nameLocal).width + 20;
+    roundRect(ctx, x + 12, y - th * 0.58, tw, th, th / 2);
     ctx.fillStyle = p.ink;
     ctx.fill();
     ctx.fillStyle = p.light;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText(speaker.name, x + 22, y - 1.5);
+    ctx.fillText(speaker.nameLocal, x + 22, y - th * 0.06);
   }
   ctx.font = font;
   ctx.fillStyle = p.ink;
@@ -409,7 +436,7 @@ function drawPrelude(ctx: Ctx, tl: Timeline, tMs: number) {
     ctx.font = bf;
     ctx.globalAlpha = b;
     ctx.fillStyle = "#e6d6cf";
-    text.lines.slice(0, 4).forEach((l, i) => ctx.fillText(l, W / 2, 124 + block.height + text.lineHeight * i + (tl.reduced ? 0 : (1 - b) * 10)));
+    text.lines.slice(0, 6).forEach((l, i) => ctx.fillText(l, W / 2, 124 + block.height + text.lineHeight * i + (tl.reduced ? 0 : (1 - b) * 10)));
   }
   ctx.restore();
 }

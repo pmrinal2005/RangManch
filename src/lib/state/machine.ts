@@ -1,4 +1,4 @@
-import type { Answer, Extraction, Lang, Mode, Scene, Slot, Status, Story } from "../contracts";
+import type { Answer, Extraction, Lang, Mode, Scene, Slot, Story, Verdict } from "../contracts";
 
 export type Phase =
   | "home"
@@ -15,25 +15,32 @@ export type Phase =
   | "done"
   | "showcase";
 
-export type View = "home" | "drill" | "showcases" | "stage";
+export type Origin = "live" | "showcase" | "replay";
 export type AssetStatus = "queued" | "drawing" | "checking" | "ready" | "repairing" | "simple";
 export type SlotStatus = "waiting" | "drawing" | "ready" | "playing" | "played";
-export type OptionId = "a" | "b";
+export type DialogId = "how" | "help" | "limits" | "settings" | "privacy" | "recent";
 
 export interface Toast {
   id: number;
   text: string;
-  tone: "info" | "warn";
+  /** Errors stay until dismissed. */
+  tone: "info" | "error";
   /** Counts down in the text when set. */
   until?: number;
 }
 
 export interface AppState {
   phase: Phase;
-  view: View;
-  origin: "live" | "showcase" | null;
+  origin: Origin | null;
   mode: Mode;
-  status: Status | null;
+
+  /** Stories left today, or null until the server has answered. */
+  remaining: number | null;
+  perDay: number;
+  /** Which product does each job. Only what is really wired in. */
+  products: Record<string, string>;
+  /** True while the routes are stand-ins. The interface says so where it matters. */
+  sampleServer: boolean;
   exhausted: boolean;
   online: boolean;
 
@@ -55,6 +62,7 @@ export interface AppState {
   said: { who: string | null; text: string } | null;
   paused: boolean;
   muted: boolean;
+  captions: boolean;
   holding: boolean;
   needsTap: boolean;
   soundMissing: boolean;
@@ -63,14 +71,19 @@ export interface AppState {
 
   /** 0 = first ask, 1 = asked again, 2 = buttons only. */
   ask: number;
-  optionOrder: [OptionId, OptionId];
-  chosen: OptionId | null;
+  /** Shuffled once per story. */
+  choiceOrder: [Verdict, Verdict];
+  chosen: Verdict | null;
   answer: Answer | null;
 
   error: boolean;
   composerNote: string | null;
   toasts: Toast[];
-  howOpen: boolean;
+  dialog: DialogId | null;
+  /** Where someone wanted to go while a story was still being made. */
+  leaveTo: string | null;
+  /** The card or slide that grows into the stage. */
+  launch: string | null;
 }
 
 export const IDLE_SLOTS: Record<Slot, SlotStatus> = {
@@ -84,10 +97,12 @@ export const IDLE_SLOTS: Record<Slot, SlotStatus> = {
 
 export const initialState: AppState = {
   phase: "home",
-  view: "home",
   origin: null,
   mode: "open",
-  status: null,
+  remaining: null,
+  perDay: 3,
+  products: {},
+  sampleServer: false,
   exhausted: false,
   online: true,
   brief: null,
@@ -105,19 +120,22 @@ export const initialState: AppState = {
   said: null,
   paused: false,
   muted: false,
+  captions: true,
   holding: false,
   needsTap: false,
   soundMissing: false,
   translating: null,
   curtain: 0,
   ask: 0,
-  optionOrder: ["a", "b"],
+  choiceOrder: ["safe", "unsafe"],
   chosen: null,
   answer: null,
   error: false,
   composerNote: null,
   toasts: [],
-  howOpen: false,
+  dialog: null,
+  leaveTo: null,
+  launch: null,
 };
 
 /** event -> { from: to }. Anything not listed here cannot happen. */
@@ -128,10 +146,9 @@ const FLOW = {
   CANCEL: { recording: "home", typing: "home" },
   SEND: { recording: "briefing", typing: "briefing", home: "briefing" },
   SEND_RULES: { home: "spine" },
-  TURNED_DOWN: { briefing: "home", spine: "home" },
   BRIEF_OK: { briefing: "spine" },
   SPINE_OK: { spine: "drawing" },
-  OPEN_SHOWCASE: { home: "showcase", typing: "showcase" },
+  OPEN_STILL: { home: "showcase" },
   PLAY: { drawing: "playing", showcase: "playing" },
   ASK: { playing: "question" },
   LISTEN: { question: "answering" },
@@ -157,6 +174,12 @@ export function nextPhase(phase: Phase, event: FlowEvent): Phase | null {
   return (FLOW[event] as Partial<Record<Phase, Phase>>)[phase] ?? null;
 }
 
+/** What survives a reset: facts about the visitor, never about a story. */
+function keep(s: AppState): Partial<AppState> {
+  const { remaining, perDay, products, sampleServer, exhausted, online, muted, captions, toasts, dialog, launch } = s;
+  return { remaining, perDay, products, sampleServer, exhausted, online, muted, captions, toasts, dialog, launch };
+}
+
 /** The only place the phase changes. Illegal moves return the same state. */
 export function reducer(state: AppState, action: Action): AppState {
   if (action.type === "PATCH") {
@@ -164,10 +187,7 @@ export function reducer(state: AppState, action: Action): AppState {
     delete rest.phase; // a patch may never move the phase
     return { ...state, ...rest };
   }
-  if (action.type === "RESET") {
-    const { status, exhausted, online, muted, toasts } = state;
-    return { ...initialState, status, exhausted, online, muted, toasts, ...action.patch, phase: "home" };
-  }
+  if (action.type === "RESET") return { ...initialState, ...keep(state), ...action.patch, phase: "home" };
   const phase = nextPhase(state.phase, action.type);
   if (!phase) return state;
   return { ...state, ...action.patch, phase };
@@ -197,3 +217,6 @@ export function stepIndex(phase: Phase): number {
       return 5;
   }
 }
+
+export const isAsking = (p: Phase) => p === "question" || p === "answering" || p === "judging";
+export const isLoading = (p: Phase) => p === "briefing" || p === "spine" || p === "drawing" || p === "showcase";

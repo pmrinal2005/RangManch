@@ -47,6 +47,8 @@ export function within<T>(job: Promise<T>, ms: number, otherwise: T): Promise<T>
   return Promise.race([job, limit]).finally(() => clearTimeout(id));
 }
 
+let rehearsal = "";
+/** ?fixture= and ?sim= (see README). Kept for the visit, because page changes drop the query. */
 function devQuery(): string {
   if (typeof window === "undefined") return "";
   const q = new URLSearchParams(window.location.search);
@@ -55,8 +57,8 @@ function devQuery(): string {
     const v = q.get(k);
     if (v) keep.set(k, v);
   }
-  const s = keep.toString();
-  return s ? `?${s}` : "";
+  if (keep.size) rehearsal = `?${keep}`;
+  return rehearsal;
 }
 
 export async function call<T extends z.ZodType>(

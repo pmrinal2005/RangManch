@@ -14,5 +14,5 @@ export async function POST(req: Request) {
   }
   await sleep(1500);
   // Pages cannot be read here, so every upload returns the marked sample page.
-  return Response.json({ extraction: SAMPLE_PAGE });
+  return Response.json({ extraction: sims.has("no-rules") ? { ...SAMPLE_PAGE, rules: [] } : SAMPLE_PAGE });
 }

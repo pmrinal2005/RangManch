@@ -2,17 +2,17 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { useStill } from "@/lib/hooks/useMedia";
 
-/** Rounded bars either side of the orb. Only their scale changes. */
+/** Rounded bars either side of the mic. Only their scale changes. */
 export function Waveform({
   bars = 48,
-  height = 64,
+  height = 56,
   mode,
   levels,
   children,
 }: {
   bars?: number;
   height?: number;
-  mode: "idle" | "live" | "collapsed";
+  mode: "idle" | "live" | "flat";
   levels: (out: Float32Array) => void;
   children: ReactNode;
 }) {
@@ -27,8 +27,7 @@ export function Waveform({
     const tick = (t: number) => {
       if (mode === "live") levels(target);
       for (let i = 0; i < nodes.length; i++) {
-        const goal =
-          mode === "live" ? Math.max(0.08, target[i]) : mode === "collapsed" ? 0.05 : 0.2 + (still ? 0 : 0.13 * Math.sin(i * 0.42 + t / 620));
+        const goal = mode === "live" ? Math.max(0.08, target[i]) : mode === "flat" ? 0.06 : 0.2 + (still ? 0 : 0.13 * Math.sin(i * 0.42 + t / 620));
         shown[i] += (goal - shown[i]) * (goal > shown[i] ? 0.5 : 0.16);
         nodes[i].style.transform = `scaleY(${shown[i].toFixed(3)})`;
       }
@@ -38,19 +37,19 @@ export function Waveform({
     return () => cancelAnimationFrame(raf);
   }, [mode, levels, still]);
 
-  const side = (from: number) => (
-    <span aria-hidden className="relative flex min-w-0 flex-1 items-center justify-between overflow-hidden" style={{ height }}>
+  const side = (key: string) => (
+    <span aria-hidden className="relative flex min-w-0 max-w-[230px] flex-1 items-center justify-between overflow-hidden" style={{ height }}>
       {Array.from({ length: bars / 2 }, (_, i) => (
-        <span key={from + i} data-bar className="h-full w-[3px] max-w-[45%] rounded-full bg-accent" style={{ transform: "scaleY(0.12)", opacity: 0.35 + 0.65 * (from ? 1 - i / (bars / 2) : i / (bars / 2)) }} />
+        <span key={key + i} data-bar className="h-full w-[3px] rounded-full bg-accent max-[400px]:w-0.5" style={{ transform: "scaleY(0.2)", opacity: mode === "live" ? 1 : 0.45 }} />
       ))}
-      {mode === "collapsed" && <span className="travel absolute left-0 top-1/2 h-1 w-1/4 -translate-y-1/2 rounded-full bg-accent" />}
+      {mode === "flat" && <span className="travel absolute inset-y-0 left-0 w-1/3 bg-linear-to-r from-transparent via-accent/70 to-transparent" />}
     </span>
   );
   return (
-    <div ref={root} className="flex w-full items-center gap-4 md:gap-6">
-      {side(0)}
+    <div ref={root} className="flex w-full items-center justify-center gap-5">
+      {side("l")}
       {children}
-      {side(bars / 2)}
+      {side("r")}
     </div>
   );
 }

@@ -39,7 +39,7 @@ interface FixtureSpec {
   palette: Palette;
   cast: [id: string, assetId: string, hero: boolean, name?: string][];
   asker: string;
-  /** Which option is safe. Server-side knowledge; the UI only gets a/b. */
+  /** Which of optA and optB in the text file is the safe one. */
   safe: "a" | "b";
   scenes: SceneSpec[];
   /** Words that match a spoken or typed idea to this sample. */
@@ -174,17 +174,18 @@ export function buildStory(id: FixtureId, language?: Lang): StoryBundle {
     title: t("title"),
     brief: t("brief"),
     palette: spec.palette,
-    cast: spec.cast.map(([cid, assetId, hero, name]) => ({ id: cid, assetId, hero, name: t(name ?? `name:${cid}`) })),
+    entities: spec.cast.map(([cid, assetId, hero, name]) => {
+      const key = name ?? `name:${cid}`;
+      return { id: cid, assetId, hero, name: spec.text.en[spec.text.order.indexOf(key)], nameLocal: t(key) };
+    }),
     question: {
       asker: spec.asker,
       lineId: "q",
       text: t("q"),
       reaskId: "re",
       reask: t("re"),
-      options: [
-        { id: "a", label: t("optA") },
-        { id: "b", label: t("optB") },
-      ],
+      safeLabel: t(spec.safe === "a" ? "optA" : "optB"),
+      unsafeLabel: t(spec.safe === "a" ? "optB" : "optA"),
     },
   });
   const scenes = Object.fromEntries(
@@ -199,8 +200,8 @@ export function buildStory(id: FixtureId, language?: Lang): StoryBundle {
 }
 
 export const fixtureInfo = (id: FixtureId) => {
-  const { native, mode, poster, safe, seconds } = SPECS[id];
-  return { id, native, mode, poster, safe, seconds };
+  const { native, mode, poster, seconds } = SPECS[id];
+  return { id, native, mode, poster, seconds };
 };
 
 export function matchFixture(idea: string, mode: Mode): FixtureId | null {

@@ -5,9 +5,14 @@ export interface Clip {
   buffer: AudioBuffer;
   durationMs: number;
   envelope: number[];
+  /** The encoded file, kept only for stories that can be saved on this device. */
+  data?: ArrayBuffer;
 }
 
 type AudioWindow = Window & { webkitAudioContext?: typeof AudioContext };
+
+/** Browsers refuse sound before the first tap. Asking first avoids a console warning. */
+const tappedYet = () => navigator.userActivation?.hasBeenActive ?? true;
 
 /**
  * Owns the clock. While voices play, scene time is AudioContext time, so the
@@ -23,6 +28,14 @@ export class StagePlayer {
   private pausedAt: number | null = null;
   private muted = false;
   private stuck = { ctxTime: -1, since: 0 };
+  /** Only decodes, never plays, so it needs no tap. */
+  private decoder: OfflineAudioContext | null = null;
+  /** A scene that is ready to play but waits for the first tap. */
+  private startedAt = 0;
+  private askedAt = -1;
+  /** Context time when we gave up on the sound device, or null while it works. */
+  private deafAt: number | null = null;
+  private held: { timeline: Timeline; clips: Record<string, Clip | undefined> } | null = null;
 
   private context(): AudioContext | null {
     if (this.ctx) return this.ctx;
@@ -42,14 +55,31 @@ export class StagePlayer {
   /** Call from a tap, so the browser allows sound later on. */
   async unlock(): Promise<void> {
     const ctx = this.context();
+    if (this.held) {
+      const { timeline, clips } = this.held;
+      this.held = null;
+      this.play(timeline, clips);
+      this.askedAt = performance.now();
+      return;
+    }
+    this.askedAt = performance.now();
     if (ctx && ctx.state !== "running" && this.pausedAt === null) await ctx.resume().catch(() => undefined);
   }
 
-  async decode(data: ArrayBuffer): Promise<Clip | null> {
+  /**
+   * Safari only lets sound start later if it was allowed inside a tap, and a
+   * showcase starts after a page change. So the first tap anywhere opens the way.
+   */
+  prime() {
+    if (this.held || this.pausedAt !== null) return;
     const ctx = this.context();
-    if (!ctx) return null;
+    if (ctx?.state === "suspended") void ctx.resume().catch(() => undefined);
+  }
+
+  async decode(data: ArrayBuffer): Promise<Clip | null> {
     try {
-      const buffer = await ctx.decodeAudioData(data.slice(0));
+      this.decoder ??= new OfflineAudioContext(1, 1, 44_100);
+      const buffer = await this.decoder.decodeAudioData(data.slice(0));
       return { buffer, durationMs: buffer.duration * 1000, envelope: envelopeOf(buffer) };
     } catch {
       return null;
@@ -59,6 +89,7 @@ export class StagePlayer {
   /** Runs the clock without sound: loading, holds and silent scenes. */
   startSilent() {
     this.stopSources();
+    this.held = null;
     this.audioClock = false;
     this.pausedAt = null;
     this.base = performance.now();
@@ -66,15 +97,25 @@ export class StagePlayer {
 
   play(timeline: Timeline, clips: Record<string, Clip | undefined>) {
     this.stopSources();
+    this.held = null;
     const voiced = timeline.lines.filter((l) => clips[l.id]);
+    if (voiced.length && !this.ctx && !tappedYet()) {
+      this.audioClock = false;
+      this.pausedAt = 0;
+      this.held = { timeline, clips };
+      return;
+    }
     const ctx = voiced.length ? this.context() : null;
-    if (!ctx || !this.gain) {
+    // A device that was plugged in since the last scene gets another chance.
+    if (ctx && this.deafAt !== null && ctx.currentTime !== this.deafAt) this.deafAt = null;
+    if (!ctx || !this.gain || this.deafAt !== null) {
       this.startSilent();
       return;
     }
     this.audioClock = true;
     this.pausedAt = null;
-    this.stuck = { ctxTime: -1, since: performance.now() };
+    this.startedAt = performance.now();
+    this.stuck = { ctxTime: -1, since: this.startedAt };
     this.base = ctx.currentTime + 0.05;
     for (const line of voiced) {
       const clip = clips[line.id];
@@ -88,9 +129,19 @@ export class StagePlayer {
     if (ctx.state !== "running") void ctx.resume().catch(() => undefined);
   }
 
+  /** True when nothing has started, because this page has not been tapped yet. */
+  get waiting(): boolean {
+    return this.held !== null;
+  }
+
+  /** True when this computer has no working sound output. Captions carry the story. */
+  get deaf(): boolean {
+    return this.deafAt !== null;
+  }
+
   /** True when the browser is holding sound back until the next tap. */
   get blocked(): boolean {
-    return this.audioClock && this.pausedAt === null && this.ctx !== null && this.ctx.state !== "running";
+    return this.held !== null || (this.audioClock && this.pausedAt === null && this.ctx !== null && this.ctx.state !== "running");
   }
 
   now(): number {
@@ -98,17 +149,20 @@ export class StagePlayer {
     if (!this.audioClock || !this.ctx) return performance.now() - this.base;
     const t = this.ctx.currentTime;
     const wall = performance.now();
-    if (this.ctx.state === "running") {
-      if (t !== this.stuck.ctxTime) this.stuck = { ctxTime: t, since: wall };
-      else if (wall - this.stuck.since > 900) {
-        // The sound device stopped moving. Keep the story going without it.
+    if (t !== this.stuck.ctxTime) this.stuck = { ctxTime: t, since: wall };
+    else {
+      const running = this.ctx.state === "running";
+      // Not running usually means the browser is waiting for a tap, and we wait with
+      // it. Once that tap has come, sound that still does not start never will.
+      const tapped = this.askedAt >= this.startedAt;
+      const still = wall - (running ? this.stuck.since : Math.max(this.stuck.since, this.askedAt));
+      if ((running && still > 900) || (!running && tapped && still > 2500)) {
         const at = Math.max(0, (t - this.base) * 1000);
         this.audioClock = false;
+        this.deafAt = t;
         this.base = wall - at;
         return at;
       }
-    } else {
-      this.stuck.since = wall;
     }
     return Math.max(0, (t - this.base) * 1000);
   }
@@ -120,7 +174,7 @@ export class StagePlayer {
   }
 
   resume() {
-    if (this.pausedAt === null) return;
+    if (this.held || this.pausedAt === null) return;
     const at = this.pausedAt;
     this.pausedAt = null;
     if (this.audioClock) {

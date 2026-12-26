@@ -25,6 +25,8 @@ export interface Timeline {
   /** Drawings that came late: a simple shape holds their place until they arrive. */
   standIns?: Record<string, true>;
   captions: boolean;
+  /** Caption height in stage units. Set from the reader's choice and the stage width. */
+  captionSize?: number;
   reduced: boolean;
   /** Question scene: dims everyone but the asker. */
   question?: { asker: string; tiltFrom?: number; thinkingFrom?: number };
@@ -122,7 +124,7 @@ export function stillTimeline(scene: Scene, story: Story, reduced = true): Timel
     durationMs: 1,
     lang: story.language,
     font: "sans-serif",
-    arrivals: Object.fromEntries(story.cast.map((c) => [c.assetId, PRESENT])),
+    arrivals: Object.fromEntries(story.entities.map((c) => [c.assetId, PRESENT])),
     captions: false,
     reduced,
   };

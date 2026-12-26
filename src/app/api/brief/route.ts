@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import type { BriefResponse } from "@/lib/contracts";
 import { buildStory, matchFixture } from "@/fixtures/stories";
-import { context, readForm, readQuota, reject, sleep, spendStory } from "@/server/mock";
+import { context, readForm, readRemaining, reject, sleep, spendStory } from "@/server/mock";
 
 const UNSUITABLE = /\b(gun|kill|murder|blood|bomb|suicide|nude|sex)\w*\b/i;
 const MAX_AUDIO = 4 * 1024 * 1024;
@@ -14,7 +14,7 @@ export async function POST(req: Request) {
   if (sims.has("402")) return reject(402);
   if (sims.has("422")) return reject(422, "text");
   const form = await readForm(req);
-  const text = String(form?.get("text") ?? "").trim().slice(0, 400);
+  const text = String(form?.get("text") ?? "").trim().slice(0, 500);
   const hint = String(form?.get("hint") ?? "").trim().slice(0, 120);
   const audio = form?.get("audio");
   const hasAudio = audio instanceof Blob && audio.size > 0;
@@ -24,12 +24,12 @@ export async function POST(req: Request) {
 
   type Body = z.input<typeof BriefResponse>;
   if (sims.has("unsuitable") || UNSUITABLE.test(text)) return Response.json({ status: "unsuitable" } satisfies Body);
-  if (!fixture && (await readQuota()).left <= 0) return reject(402);
+  if (!fixture && (await readRemaining()) <= 0) return reject(402);
 
   // Audio cannot be understood here. The client is told a sample stands in.
   const match = fixture ?? matchFixture(text || hint, "open") ?? "peacock";
   const { story } = buildStory(match);
-  const quota = fixture ? await readQuota() : await spendStory();
-  const body: Body = { status: "ok", storyId: story.id, language: story.language, title: story.title, brief: story.brief, quota, sample: !fixture };
+  const remainingStories = fixture ? await readRemaining() : await spendStory();
+  const body: Body = { status: "ok", storyId: story.id, language: story.language, title: story.title, brief: story.brief, remainingStories, sample: !fixture };
   return Response.json(body);
 }

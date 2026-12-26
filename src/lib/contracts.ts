@@ -102,7 +102,7 @@ export type Slot = z.infer<typeof SlotSchema>;
 
 export const LineSchema = z.object({
   id: Id,
-  who: Id, // a cast id, or "narrator"
+  who: Id, // an entity id, or "narrator"
   text: z.string().min(1).max(240),
   emotion: EmotionSchema.default("neutral"),
 });
@@ -137,8 +137,19 @@ export const SceneSchema = z.object({
 });
 export type Scene = z.infer<typeof SceneSchema>;
 
-export const CastSchema = z.object({ id: Id, name: z.string().min(1).max(60), assetId: Id, hero: z.boolean() });
-export type CastMember = z.infer<typeof CastSchema>;
+export const EntitySchema = z.object({
+  id: Id,
+  name: z.string().min(1).max(60),
+  /** The name in the story language. This is the one people see. */
+  nameLocal: z.string().min(1).max(60),
+  assetId: Id,
+  hero: z.boolean(),
+});
+export type Entity = z.infer<typeof EntitySchema>;
+
+export const VERDICTS = ["safe", "unsafe"] as const;
+export const VerdictSchema = z.enum(VERDICTS);
+export type Verdict = z.infer<typeof VerdictSchema>;
 
 export const StorySchema = z.object({
   id: Id,
@@ -147,18 +158,19 @@ export const StorySchema = z.object({
   title: z.string().min(1).max(80),
   brief: z.string().min(1).max(240),
   palette: PaletteSchema,
-  cast: z.array(CastSchema).min(1).max(8),
+  entities: z.array(EntitySchema).min(1).max(8),
   question: z.object({
     asker: Id,
     lineId: Id,
     text: z.string().min(1).max(200),
     reaskId: Id,
     reask: z.string().min(1).max(200),
-    /** Neutral ids. The server alone knows which one is safe. */
-    options: z.tuple([
-      z.object({ id: z.literal("a"), label: z.string().min(1).max(60) }),
-      z.object({ id: z.literal("b"), label: z.string().min(1).max(60) }),
-    ]),
+    /**
+     * Both labels are in the story language. The interface shows them in a
+     * random order, styled the same, and never hints at which one is which.
+     */
+    safeLabel: z.string().min(1).max(60),
+    unsafeLabel: z.string().min(1).max(60),
   }),
 });
 export type Story = z.infer<typeof StorySchema>;
@@ -176,17 +188,17 @@ export const ExtractionSchema = z.object({
     aspect: z.number().positive(), // width / height
     blocks: z.array(z.object({ text: z.string().max(400), box: Box, style: z.enum(["title", "heading", "body", "rule"]) })).max(60),
   }),
-  rules: z.array(z.object({ id: Id, text: z.string().min(1).max(400), page: z.number().int().positive(), box: Box })).min(1).max(12),
+  rules: z.array(z.object({ id: Id, text: z.string().min(1).max(400), page: z.number().int().positive(), box: Box })).max(12), // empty when the page has no rules
 });
 export type Extraction = z.infer<typeof ExtractionSchema>;
 
 /* ---------- responses ---------- */
 
-export const QuotaSchema = z.object({ left: z.number().int().min(0), total: z.number().int().positive() });
-export type Quota = z.infer<typeof QuotaSchema>;
+const Remaining = z.number().int().min(0);
 
 export const StatusResponse = z.object({
-  quota: QuotaSchema,
+  remainingStories: Remaining,
+  storiesPerDay: z.number().int().positive().default(3),
   /** Which product does each job. Only wired-in products may be listed. */
   products: z.record(z.string(), z.string()),
   sample: z.boolean(),
@@ -200,7 +212,7 @@ export const BriefResponse = z.discriminatedUnion("status", [
     language: LangSchema,
     title: z.string().min(1),
     brief: z.string().min(1),
-    quota: QuotaSchema,
+    remainingStories: Remaining,
     /** True when a sample story stands in for the idea. The UI says so. */
     sample: z.boolean().default(false),
   }),
@@ -222,7 +234,6 @@ export const TtsResponse = z.object({
 });
 export const AnswerResponse = z.object({
   verdict: z.enum(["safe", "unsafe", "unclear"]),
-  option: z.enum(["a", "b"]).nullable(),
   heardEnglish: z.string().max(300).nullable(),
 });
 export type Answer = z.infer<typeof AnswerResponse>;
@@ -233,15 +244,15 @@ export const ExtractResponse = z.object({ extraction: ExtractionSchema });
 
 export function checkStoryRefs(story: Story): string[] {
   const problems: string[] = [];
-  const ids = new Set(story.cast.map((c) => c.id));
-  if (ids.size !== story.cast.length) problems.push("cast: duplicate id");
+  const ids = new Set(story.entities.map((c) => c.id));
+  if (ids.size !== story.entities.length) problems.push("entities: duplicate id");
   if (!ids.has(story.question.asker)) problems.push(`question.asker: ${story.question.asker}`);
-  if (story.cast.filter((c) => c.hero).length > 3) problems.push("cast: more than 3 heroes");
+  if (story.entities.filter((c) => c.hero).length > 3) problems.push("entities: more than 3 heroes");
   return problems;
 }
 
 export function checkSceneRefs(story: Story, scene: Scene): string[] {
-  const ids = new Set(story.cast.map((c) => c.id));
+  const ids = new Set(story.entities.map((c) => c.id));
   const problems: string[] = [];
   for (const p of scene.place) if (!ids.has(p.ref)) problems.push(`${scene.id}.place: ${p.ref}`);
   for (const l of scene.lines) if (l.who !== "narrator" && !ids.has(l.who)) problems.push(`${scene.id}.lines: ${l.who}`);

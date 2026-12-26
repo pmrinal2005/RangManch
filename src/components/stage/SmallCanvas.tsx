@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useRef } from "react";
 import type { Scene, Story } from "@/lib/contracts";
-import { draw, drawAssetSquare } from "@/lib/render/draw";
+import { drawAssetSquare } from "@/lib/render/draw";
+import { drawWide } from "@/lib/render/poster";
 import { SKETCH_MS } from "@/lib/render/sketch";
 import { engine } from "@/lib/state/engine";
 import { stillTimeline } from "@/lib/state/timeline";
@@ -32,6 +33,17 @@ export function AssetCanvas({ assetId, story, tick, size, sketch }: { assetId: s
   return <canvas ref={ref} aria-hidden className="block" style={{ width: size, height: size }} />;
 }
 
+/** What stands in for a drawing that did not work out. Same friendly face as on the stage. */
+export function SimpleShape({ size }: { size: number }) {
+  return (
+    <svg viewBox="0 0 40 40" width={size} height={size} aria-hidden fill="none" stroke="#241A2B" strokeWidth="2">
+      <rect x="8" y="5" width="24" height="31" rx="10" fill="#FFFDF5" strokeDasharray="4 3.5" />
+      <path d="M16 18h.1M24 18h.1" strokeWidth="3.6" strokeLinecap="round" />
+      <path d="M17 24q3 2.4 6 0" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 /** A still of a scene for the strip under the stage. */
 export function SceneStill({ scene, story, tick }: { scene: Scene; story: Story; tick: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -39,9 +51,8 @@ export function SceneStill({ scene, story, tick }: { scene: Scene; story: Story;
     const canvas = ref.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
-    canvas.width = 160;
-    canvas.height = Math.round((160 * 16) / 9);
-    draw(ctx, story, engine.assets, stillTimeline(scene, story), 1);
+    canvas.width = canvas.height = 144;
+    drawWide(ctx, story, engine.assets, stillTimeline(scene, story), 1, { x: 180, y: 232, h: 340 });
   }, [scene, story, tick]);
-  return <canvas ref={ref} aria-hidden className="absolute inset-0 size-full object-cover object-[50%_74%]" />;
+  return <canvas ref={ref} aria-hidden className="absolute inset-0 size-full" />;
 }

@@ -2,13 +2,16 @@
 
 This is a one-off authoring tool. The app never runs it: the MP3 files it
 writes to public/audio are committed. Needs: piper-tts, numpy, imageio-ffmpeg.
-Usage: python3 scripts/voice-fixtures.py <folder with .onnx voices>
+Usage: python3 scripts/voice-fixtures.py <folder with .onnx voices> [languages]
+For example: python3 scripts/voice-fixtures.py ~/voices hi ta en
+Lines that already have an MP3 are skipped, so it is safe to run again.
 """
 import json, os, subprocess, sys, wave
 from piper import PiperVoice, SynthesisConfig
 import imageio_ffmpeg
 
 VOICES = sys.argv[1]
+ONLY = sys.argv[2:]
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 FF = imageio_ffmpeg.get_ffmpeg_exe()
 
@@ -50,6 +53,8 @@ def spk(name, sel):
     return next(i for k, i in ids.items() if k.startswith(sel))
 
 for lang, models in MODELS.items():
+    if ONLY and lang not in ONLY:
+        continue
     jobs = []
     for story, who in STORIES.items():
         text = json.load(open(os.path.join(ROOT, "src/fixtures/text", story + ".json"), encoding="utf-8"))
@@ -63,7 +68,7 @@ for lang, models in MODELS.items():
             continue
         os.makedirs(os.path.dirname(out), exist_ok=True)
         v = voice(model)
-        tmp = "/tmp/line.wav"
+        tmp = f"/tmp/line-{os.getpid()}.wav"
         with wave.open(tmp, "wb") as w:
             v.synthesize_wav(line, w, syn_config=SynthesisConfig(speaker_id=spk(model, sel), length_scale=1.08))
         rate = v.config.sample_rate

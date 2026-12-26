@@ -4,7 +4,7 @@ import { MAX_RECORD_MS, Recorder } from "../audio/recorder";
 
 export type RecorderState = "idle" | "requesting" | "recording" | "processing";
 
-/** Shared by the story orb and the answer orb. */
+/** Shared by the composer and the answer dock. */
 export function useRecorder(on: { audio: (blob: Blob) => void; empty: () => void; denied: () => void; cancelled?: () => void }) {
   const [state, setState] = useState<RecorderState>("idle");
   const [secondsLeft, setSecondsLeft] = useState(MAX_RECORD_MS / 1000);
@@ -53,10 +53,12 @@ export function useRecorder(on: { audio: (blob: Blob) => void; empty: () => void
   }, []);
 
   const stop = useCallback(() => rec.current?.stop(), []);
+  /** Throws the recording away. */
+  const cancel = useCallback(() => rec.current?.cancel(), []);
   const levels = useCallback((out: Float32Array) => {
     if (rec.current) rec.current.levels(out);
     else out.fill(0);
   }, []);
   const reset = useCallback(() => setState("idle"), []);
-  return { state, secondsLeft, start, stop, levels, reset };
+  return { state, secondsLeft, start, stop, cancel, levels, reset };
 }

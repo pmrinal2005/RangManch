@@ -1,33 +1,38 @@
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+"use client";
+import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { buttonStyle, cx, type Look } from "./style";
+import { Tip } from "./Tooltip";
 
-export const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" ");
+export { buttonStyle, cx, type Look };
 
-type Look = "primary" | "secondary" | "quiet";
-const looks: Record<Look, string> = {
-  primary: "bg-accent text-accent-ink border-transparent font-semibold",
-  secondary: "bg-surface-2 text-text border-line font-semibold",
-  quiet: "bg-transparent text-text-2 border-transparent hover:text-text font-medium",
-};
-
-export function Button({
-  look = "secondary",
-  icon,
-  children,
-  className,
-  ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { look?: Look; icon?: ReactNode }) {
+export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { look?: Look; icon?: ReactNode }>(function Button(
+  { look = "secondary", icon, children, className, ...rest },
+  ref,
+) {
   return (
-    <button
-      type="button"
-      {...rest}
-      className={cx(
-        "press inline-flex min-h-11 items-center justify-center gap-2 rounded-btn border px-4 text-body disabled:cursor-not-allowed disabled:opacity-50",
-        looks[look],
-        className,
-      )}
-    >
+    <button ref={ref} type="button" {...rest} className={buttonStyle(look, className)}>
       {icon}
       {children}
     </button>
   );
-}
+});
+
+/** An icon on its own always carries a name and a tooltip. 44px, always. */
+export const IconButton = forwardRef<
+  HTMLButtonElement,
+  ButtonHTMLAttributes<HTMLButtonElement> & { label: string; tip?: string; side?: "top" | "right" | "bottom" | "left" }
+>(function IconButton({ label, tip, side, className, children, ...rest }, ref) {
+  return (
+    <Tip label={tip ?? label} side={side}>
+      <button
+        ref={ref}
+        type="button"
+        aria-label={label}
+        {...rest}
+        className={cx("press grid size-11 shrink-0 place-items-center rounded-btn text-text-2 hover:bg-surface-2 hover:text-text disabled:cursor-not-allowed disabled:opacity-40", className)}
+      >
+        {children}
+      </button>
+    </Tip>
+  );
+});

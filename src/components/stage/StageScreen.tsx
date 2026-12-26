@@ -1,156 +1,173 @@
 "use client";
-import { Info } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import { usePhone } from "@/lib/hooks/useMedia";
+import { ChevronLeft, ChevronRight, Info, Languages } from "lucide-react";
+import { useState } from "react";
+import { useMedia } from "@/lib/hooks/useMedia";
 import { engine, useApp } from "@/lib/state/engine";
-import { S } from "@/lib/strings";
-import { cx } from "../common/Button";
+import { isAsking } from "@/lib/state/machine";
+import { LANGUAGE_NAMES, S } from "@/lib/strings";
+import { cx, IconButton } from "../common/Button";
+import { LanguagePicker } from "../common/LanguagePicker";
+import { Sheet } from "../common/Sheet";
 import { SourceDrawer } from "../drill/SourceDrawer";
-import { AnswerDock } from "../question/AnswerDock";
-import { SceneTimeline } from "./SceneTimeline";
-import { StageFrame } from "./StageFrame";
-import { LeftTools, RightTools } from "./ToolStack";
+import { AppLink } from "../shell/AppLink";
+import { StatePill } from "../shell/TopNav";
+import { CastRow } from "./CastRow";
+import { DrawingQueue } from "./DrawingQueue";
+import { Stage } from "./Stage";
+import { Stepper } from "./Stepper";
+import { StoryInfo } from "./StoryInfo";
+import { Timeline } from "./Timeline";
 
-/** Native fullscreen where it exists; a fixed layer on iPhones, where it does not. */
-function useFullscreen(node: HTMLElement | null) {
-  const [full, setFull] = useState(false);
-  useEffect(() => {
-    const sync = () => setFull(Boolean(document.fullscreenElement));
-    document.addEventListener("fullscreenchange", sync);
-    return () => {
-      document.removeEventListener("fullscreenchange", sync);
-      if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
-    };
-  }, []);
-  const toggle = useCallback(() => {
-    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
-    else if (node?.requestFullscreen) node.requestFullscreen().catch(() => setFull((f) => !f));
-    else setFull((f) => !f);
-  }, [node]);
-  return [full, toggle] as const;
+function Details() {
+  return (
+    <div className="grid gap-3.5">
+      <div className="card p-4">
+        <DrawingQueue />
+      </div>
+      <div className="card p-4">
+        <CastRow />
+      </div>
+      <div className="card p-4">
+        <StoryInfo />
+      </div>
+    </div>
+  );
 }
 
+/** The rule behind the scene on stage. Drills only. */
+export function useSceneRule() {
+  const { mode, source, scenes, slotScene, slot, phase } = useApp();
+  if (mode !== "drill" || !source || phase === "home") return undefined;
+  const id = scenes[slotScene[slot] ?? ""]?.sourcePath;
+  return source.rules.find((r) => r.id === id);
+}
+
+export function useSource() {
+  const [open, setOpen] = useState(false);
+  const [resume, setResume] = useState(false);
+  const show = () => {
+    const s = engine.get();
+    const stop = engine.canPause && !s.paused;
+    if (stop) engine.togglePlay();
+    setResume(stop);
+    setOpen(true);
+  };
+  const change = (next: boolean) => {
+    setOpen(next);
+    if (!next && resume && engine.get().paused) engine.togglePlay();
+  };
+  return { open, show, change };
+}
+
+/** The full stage page: live stories, showcases and replays all look like this. */
 export function StageScreen() {
-  const { phase, mode, brief, language, paused, scenes, slotScene, slot, source, origin } = useApp();
-  const [area, setArea] = useState<HTMLElement | null>(null);
-  const [full, toggleFull] = useFullscreen(area);
-  const [sourceOpen, setSourceOpen] = useState(false);
-  const [quiet, setQuiet] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const phone = usePhone();
-  const drill = mode === "drill";
-  const rolling = ["playing", "ending"].includes(phase) && !paused;
-  const asking = ["question", "answering", "judging"].includes(phase);
-
-  // Tools step back after three seconds of playback and return on any touch.
-  useEffect(() => {
-    const wake = () => {
-      setQuiet(false);
-      clearTimeout(timer.current);
-      timer.current = setTimeout(() => setQuiet(true), 3000);
-    };
-    timer.current = setTimeout(() => setQuiet(true), 3000);
-    const events = ["pointermove", "pointerdown", "keydown"] as const;
-    events.forEach((e) => window.addEventListener(e, wake, { passive: true }));
-    return () => {
-      clearTimeout(timer.current);
-      events.forEach((e) => window.removeEventListener(e, wake));
-    };
-  }, []);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const el = e.target as HTMLElement;
-      if (e.metaKey || e.ctrlKey || e.altKey || el.closest("input, textarea, [role=dialog]")) return;
-      const key = e.key.toLowerCase();
-      if (key === " ") {
-        if (el.closest("button")) return; // Space already presses the focused button
-        e.preventDefault();
-        if (engine.canReplay) engine.togglePlay();
-      } else if (key === "r") engine.replayScene();
-      else if (key === "m") engine.toggleMute();
-      else if (key === "f") toggleFull();
-      else if (key === "escape" && full) toggleFull();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [toggleFull, full]);
-
-  const openSource = () => {
-    if (!engine.get().paused && engine.canReplay && phase !== "done") engine.togglePlay();
-    setSourceOpen(true);
-  };
-  const closeSource = (open: boolean) => {
-    setSourceOpen(open);
-    if (!open && engine.get().paused) engine.togglePlay();
-  };
-  const sceneId = slotScene[slot];
-  const rule = drill && sceneId ? source?.rules.find((r) => r.id === scenes[sceneId]?.sourcePath) : undefined;
-  const ruleIndex = rule && source ? source.rules.indexOf(rule) + 1 : 0;
-  const taken = drill ? 352 : 262;
-  const style = { "--stage-h": `max(400px, min(calc(100dvh - ${full ? taken - 40 : taken}px), ${full ? 1100 : 720}px))` } as CSSProperties;
-  const dim = cx("transition-opacity duration-300", asking ? "opacity-30" : quiet && rolling ? "opacity-40" : "opacity-100");
-  const tools = { full, onFull: toggleFull, onSource: openSource, container: full ? area : null };
+  const { phase, brief, language, mode, source, translating } = useApp();
+  const wide = useMedia("(min-width: 1024px)");
+  const [panel, setPanel] = useState(true);
+  const [sheet, setSheet] = useState(false);
+  const rule = useSceneRule();
+  const src = useSource();
+  const drill = mode === "drill" && source !== null;
+  const dim = cx("transition-opacity duration-300", isAsking(phase) && "opacity-30 focus-within:opacity-100 hover:opacity-100");
+  const canSwitch = engine.canSwitch;
 
   return (
-    <div
-      ref={setArea}
-      data-stage-area
-      style={style}
-      className={cx("flex min-h-full flex-col items-center gap-3 px-4 pb-6 pt-3 md:gap-4 md:pb-4 md:pt-4", full && "fixed inset-0 z-40 justify-center overflow-y-auto bg-bg")}
-    >
-      <header className="hidden h-11 max-w-[640px] text-center md:block">
-        {brief && !["briefing", "spine", "drawing", "showcase"].includes(phase) && (
-          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.26 }} lang={language ?? undefined}>
-            <h1 className="truncate text-[18px] font-semibold !leading-6">{brief.title}</h1>
-            <p className="truncate text-[14px] !leading-5 text-text-2">{brief.brief}</p>
-          </motion.div>
-        )}
+    <div className="flex min-h-dvh flex-col">
+      <header className="sticky top-0 z-20 border-b border-line bg-bg/80 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
+        <div className="flex h-14 items-center gap-1 px-2 md:px-4 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:gap-4">
+          <div className="flex min-w-0 flex-1 items-center gap-1">
+            <AppLink href="/" className="press flex h-11 shrink-0 items-center gap-1 rounded-btn pl-1.5 pr-2.5 text-body font-semibold text-text-2 hover:bg-surface-2 hover:text-text">
+              <ChevronLeft size={20} strokeWidth={1.75} aria-hidden />
+              {S.nav.back}
+            </AppLink>
+            <h1 lang={language ?? undefined} className="min-w-0 truncate text-[16px] font-bold">
+              {brief?.title ?? S.nav.newStory}
+            </h1>
+          </div>
+          <div className="max-lg:hidden">
+            <Stepper />
+          </div>
+          <div className="flex items-center justify-end gap-1">
+            <StatePill compact />
+            <LanguagePicker>
+              <button
+                type="button"
+                disabled={!canSwitch}
+                title={canSwitch || !engine.canReplay || translating ? S.tools.language : S.tools.oneLanguage}
+                className="press flex h-11 items-center gap-2 rounded-btn px-2.5 text-body font-semibold text-text-2 hover:bg-surface-2 hover:text-text disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Languages size={20} strokeWidth={1.75} aria-hidden />
+                <span className="sr-only">{S.tools.language}: </span>
+                <span lang={language ?? undefined} className="max-sm:sr-only">
+                  {language ? LANGUAGE_NAMES[language].native : S.tools.language}
+                </span>
+              </button>
+            </LanguagePicker>
+            <button
+              type="button"
+              aria-expanded={wide ? panel : sheet}
+              onClick={() => {
+                if (!wide) return setSheet(true);
+                if (!panel) return setPanel(true);
+                document.getElementById("about")?.scrollIntoView({ block: "center", behavior: engine.reduced ? "auto" : "smooth" });
+              }}
+              className="press flex h-11 items-center gap-2 rounded-btn px-2.5 text-body font-semibold text-text-2 hover:bg-surface-2 hover:text-text"
+            >
+              <Info size={20} strokeWidth={1.75} aria-hidden />
+              <span className="max-sm:sr-only">{S.tools.about}</span>
+            </button>
+          </div>
+        </div>
+        <div className="px-4 pb-2.5 md:hidden">
+          <Stepper compact />
+        </div>
+        <div className="hidden justify-center pb-2 md:flex lg:hidden">
+          <Stepper />
+        </div>
       </header>
-      <div className="flex w-full items-center justify-center gap-5">
-        <div className={cx("hidden md:block", dim)}>
-          <LeftTools />
-        </div>
-        <div className="relative isolate z-20 aspect-[9/16] w-full max-w-[440px] md:h-[var(--stage-h)] md:w-auto md:max-w-none">
-          <StageFrame container={full ? area : null} />
-          <AnimatePresence>{["answering", "judging"].includes(phase) && <AnswerDock key="dock" />}</AnimatePresence>
-        </div>
-        <div className={cx("hidden md:block", dim)}>
-          <RightTools {...tools} />
-        </div>
-      </div>
-      {phone && (
-        <div className={cx("flex w-full max-w-[440px] gap-2", dim)}>
-          <LeftTools />
-          <RightTools {...tools} />
-        </div>
-      )}
-      {drill && (
-        <div className="grid w-full max-w-[560px] justify-items-center gap-2 text-center">
-          {rule && (
-            <p className="w-full rounded-btn border border-violet bg-surface-1 px-4 py-2 text-body" role="status">
-              <span className="font-semibold text-violet">
-                {S.drill.ruleNow} {ruleIndex}:
-              </span>{" "}
-              <span lang="en">{rule.text}</span>
-            </p>
+
+      <div className="flex flex-1">
+        <div className="flex min-w-0 flex-1 flex-col items-center gap-3 overflow-x-clip px-4 pb-6 pt-3 md:pb-4">
+          <Stage onSource={drill ? src.show : undefined} />
+          <div className={cx("w-full max-w-[480px]", dim)}>
+            <Timeline />
+          </div>
+          {drill && (
+            <div className={cx("grid w-full max-w-[480px] justify-items-center gap-2 text-center", dim)}>
+              {rule && source && (
+                <p role="status" className="w-full rounded-btn border border-focus bg-surface-1 px-4 py-2 text-body">
+                  <span className="font-bold text-focus">
+                    {S.drill.ruleNow} {source.rules.indexOf(rule) + 1}:
+                  </span>{" "}
+                  <span lang="en">{rule.text}</span>
+                </p>
+              )}
+              <p className="text-body font-bold">{S.drill.label}</p>
+            </div>
           )}
-          <p className="inline-flex items-center gap-2 text-body font-semibold">
-            <Info size={18} strokeWidth={1.75} aria-hidden />
-            {S.drill.label}
-          </p>
         </div>
-      )}
-      <div className="w-full max-w-[470px]">
-        <SceneTimeline />
+        {wide && (
+          <aside aria-label={S.panel.title} className={cx("sticky top-14 h-[calc(100dvh-56px)] shrink-0 border-l border-line bg-sidebar", panel ? "w-[320px]" : "w-14")}>
+            <div className={cx("flex h-14 items-center px-1.5", panel ? "justify-between pl-4" : "justify-center")}>
+              {panel && <h2 className="text-body font-bold">{S.panel.title}</h2>}
+              <IconButton label={panel ? S.panel.hide : S.panel.show} side="left" aria-expanded={panel} onClick={() => setPanel(!panel)}>
+                {panel ? <ChevronRight size={20} strokeWidth={1.75} aria-hidden /> : <ChevronLeft size={20} strokeWidth={1.75} aria-hidden />}
+              </IconButton>
+            </div>
+            {panel && (
+              <div className={cx("no-bar h-[calc(100%-56px)] overflow-y-auto px-3.5 pb-4", dim)}>
+                <Details />
+              </div>
+            )}
+          </aside>
+        )}
       </div>
-      {brief?.sample && origin === "live" && (
-        <p className="max-w-[470px] text-center text-meta text-text-2">
-          <span className="font-semibold">{S.status.sample}.</span> {drill ? S.drill.sampleNote : S.status.sampleWhy}
-        </p>
+      {!wide && (
+        <Sheet open={sheet} onOpenChange={setSheet} title={S.panel.title}>
+          <Details />
+        </Sheet>
       )}
-      {drill && source && <SourceDrawer open={sourceOpen} onOpenChange={closeSource} source={source} rule={rule} container={full ? area : null} />}
+      {drill && source && <SourceDrawer open={src.open} onOpenChange={src.change} source={source} rule={rule} />}
     </div>
   );
 }

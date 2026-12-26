@@ -1,100 +1,120 @@
 @import "tailwindcss";
 
-/* ---------- tokens ---------- */
+/* Night Stage. Two themes: "stage" everywhere, "paper" for the drill workspace. */
 
 :root,
 [data-theme="stage"] {
   color-scheme: dark;
-  --bg: #0c0a0f;
-  --surface-1: #15121a;
-  --surface-2: #1e1a25;
-  --surface-glass: rgba(255, 255, 255, 0.05);
-  --overlay: rgba(21, 18, 26, 0.92);
+  --bg: #0b0b0d;
+  --sidebar: #0e0e11;
+  --surface-1: #17171b;
+  --surface-2: #222227;
   --line: rgba(255, 255, 255, 0.09);
-  --line-strong: rgba(255, 255, 255, 0.2);
-  --highlight: rgba(255, 255, 255, 0.06);
-  --text: #f7f3ee;
-  --text-2: #b8b0bf;
-  --text-3: #8e8699;
+  --line-strong: rgba(255, 255, 255, 0.22);
+  --text: #f6f5f3;
+  --text-2: #aca9b3;
+  --text-3: #85828d;
+  --primary: #ffffff;
+  --primary-ink: #101013;
   --accent: #ff8a3d;
   --accent-ink: #1b0f06;
-  --violet: #8b6cf6;
-  --violet-fill: #7350ee;
+  --focus: #9b82ff;
+  --focus-ink: #101013;
   --ok: #3fcf8e;
   --warn: #f5b942;
   --danger: #f2645a;
+  --highlight: #ddf34a;
+  --highlight-ink: #14160a;
+  --glass: rgba(16, 16, 20, 0.72);
+  --overlay: #1b1b20;
+  --float: 0 24px 60px -24px rgba(0, 0, 0, 0.7);
 }
 
 [data-theme="paper"] {
   color-scheme: light;
-  --bg: #f6f4f0;
+  --bg: #f6f5f2;
+  --sidebar: #ffffff;
   --surface-1: #ffffff;
-  --surface-2: #f1eef8;
-  --surface-glass: rgba(255, 255, 255, 0.72);
-  --overlay: rgba(255, 255, 255, 0.95);
-  --line: #e6e1ea;
-  --line-strong: #cfc7d8;
-  --highlight: rgba(255, 255, 255, 0.9);
-  --text: #17131f;
-  --text-2: #5c5567;
-  --text-3: #6b6377;
-  --accent: #5a3fe0;
+  --surface-2: #f0eef4;
+  --line: #e4e1e8;
+  --line-strong: #c4bfcc;
+  --text: #17151c;
+  --text-2: #57535f;
+  --text-3: #6e6a76;
+  --primary: #17151c;
+  --primary-ink: #ffffff;
+  --accent: #b9520f;
   --accent-ink: #ffffff;
-  --violet: #5a3fe0;
-  --violet-fill: #5a3fe0;
-  --ok: #117a4c;
-  --warn: #8a5a00;
+  --focus: #5a3fe0;
+  --focus-ink: #ffffff;
+  --ok: #13794a;
+  --warn: #8a5d00;
   --danger: #b3261e;
+  --highlight: #ddf34a;
+  --highlight-ink: #14160a;
+  --glass: rgba(255, 255, 255, 0.86);
+  --overlay: #ffffff;
+  --float: 0 18px 40px -28px rgba(23, 21, 28, 0.45);
+}
+
+:root {
+  --hero-h: clamp(260px, 46vh, 400px);
+  --arc: 0.09;
 }
 
 @theme inline {
   --color-bg: var(--bg);
+  --color-sidebar: var(--sidebar);
   --color-surface-1: var(--surface-1);
   --color-surface-2: var(--surface-2);
-  --color-glass: var(--surface-glass);
-  --color-overlay: var(--overlay);
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
   --color-text: var(--text);
   --color-text-2: var(--text-2);
   --color-text-3: var(--text-3);
+  --color-primary: var(--primary);
+  --color-primary-ink: var(--primary-ink);
   --color-accent: var(--accent);
   --color-accent-ink: var(--accent-ink);
-  --color-violet: var(--violet);
-  --color-violet-fill: var(--violet-fill);
+  --color-focus: var(--focus);
+  --color-focus-ink: var(--focus-ink);
   --color-ok: var(--ok);
   --color-warn: var(--warn);
   --color-danger: var(--danger);
+  --color-highlight: var(--highlight);
+  --color-highlight-ink: var(--highlight-ink);
+  --color-glass: var(--glass);
+  --color-overlay: var(--overlay);
 
-  --radius-chip: 10px;
-  --radius-btn: 14px;
-  --radius-card: 20px;
-  --radius-stage: 28px;
+  --radius-chip: 8px;
+  --radius-btn: 12px;
+  --radius-card: 16px;
+  --radius-stage: 24px;
 
   --text-hero: 56px;
-  --text-hero--line-height: 60px;
-  --text-hero-sm: 34px;
-  --text-hero-sm--line-height: 40px;
-  --text-h2: 22px;
-  --text-h2--line-height: 28px;
+  --text-hero--line-height: 58px;
+  --text-hero-sm: 30px;
+  --text-hero-sm--line-height: 34px;
+  --text-section: 28px;
+  --text-section--line-height: 34px;
   --text-body: 15px;
   --text-body--line-height: 22px;
-  --text-meta: 12px;
-  --text-meta--line-height: 16px;
+  --text-meta: 13px;
+  --text-meta--line-height: 18px;
+  --text-tiny: 12px;
+  --text-tiny--line-height: 16px;
 
   --ease-base: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --shadow-stage: 0 20px 60px -20px rgba(0, 0, 0, 0.6);
-
-  --breakpoint-xl: 1280px;
+  --shadow-float: var(--float);
 }
 
+/* `slim:` styles apply inside the desktop sidebar while it is collapsed. */
+@custom-variant slim (&:where([data-side="collapsed"] .side *));
+
 @layer base {
-  html,
-  body {
-    height: 100%;
-  }
   html {
     background: var(--bg);
+    scroll-padding-top: 76px;
   }
   body {
     margin: 0;
@@ -107,14 +127,14 @@
     line-height: 22px;
     -webkit-font-smoothing: antialiased;
     -webkit-tap-highlight-color: transparent;
-    overscroll-behavior-y: none;
   }
   button:not(:disabled),
-  [role="button"]:not([aria-disabled="true"]) {
+  summary,
+  select:not(:disabled) {
     cursor: pointer;
   }
   :focus-visible {
-    outline: 2px solid var(--violet);
+    outline: 2px solid var(--focus);
     outline-offset: 2px;
   }
   /* Indic text needs taller lines, no tracking and no case changes. */
@@ -139,107 +159,122 @@
 @utility card {
   background: var(--surface-1);
   border: 1px solid var(--line);
-  border-radius: 20px;
-  box-shadow: inset 0 1px 0 var(--highlight);
+  border-radius: 16px;
 }
-
 @utility glass {
-  background: var(--surface-glass);
-  border: 1px solid var(--line);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
-  box-shadow: inset 0 1px 0 var(--highlight);
+  background: var(--glass);
+  border: 1px solid var(--line-strong);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
 }
-
-/* Glass without the blur: nothing sits behind the tools, and blur costs frames. */
-@utility tools {
-  background: var(--surface-glass);
-  border: 1px solid var(--line);
-  box-shadow: inset 0 1px 0 var(--highlight);
-}
-
-/* Hover lift, brighter border and press scale: transform and opacity only. */
+/* Cards lift and their border brightens. Everything pressable gives a little. */
 @utility press {
   transition:
     transform 140ms ease-out,
     border-color 140ms ease-out,
     background-color 140ms ease-out,
+    color 140ms ease-out,
     opacity 140ms ease-out;
-  &:hover:not(:disabled) {
-    transform: translateY(-2px);
-    border-color: var(--line-strong);
-  }
   &:active:not(:disabled) {
     transform: scale(0.97);
   }
 }
-
+@utility lift {
+  transition:
+    transform 140ms ease-out,
+    border-color 140ms ease-out;
+  @media (hover: hover) {
+    &:hover {
+      transform: translateY(-2px);
+      border-color: var(--line-strong);
+    }
+  }
+  &:active {
+    transform: scale(0.97);
+  }
+}
 @utility no-bar {
   scrollbar-width: none;
   &::-webkit-scrollbar {
     display: none;
   }
 }
-
-/* ---------- ambient light ---------- */
-
-.ambient {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  overflow: hidden;
-  pointer-events: none;
-  transition: opacity 600ms var(--ease-base);
-}
-.ambient[data-dim="true"] {
-  opacity: 0.4;
-}
-/* Nothing drifts behind a playing story: the frame budget belongs to the canvas. */
-.ambient[data-dim="true"]::before,
-.ambient[data-dim="true"]::after {
-  animation-play-state: paused;
-}
-[data-theme="paper"] .ambient {
-  display: none;
-}
-.ambient::before,
-.ambient::after {
-  content: "";
-  position: absolute;
-  border-radius: 50%;
-  animation: drift 18s ease-in-out infinite alternate;
-  will-change: transform;
-}
-.ambient::before {
-  top: -46vh;
-  left: 50%;
-  width: 110vmax;
-  height: 84vh;
-  margin-left: -55vmax;
-  background: radial-gradient(closest-side, rgba(255, 138, 61, 0.22), rgba(255, 138, 61, 0));
-}
-.ambient::after {
-  bottom: -44vh;
-  left: -24vmax;
-  width: 84vmax;
-  height: 90vh;
-  background: radial-gradient(closest-side, rgba(139, 108, 246, 0.12), rgba(139, 108, 246, 0));
-  animation-direction: alternate-reverse;
-}
-.noise {
-  position: absolute;
-  inset: 0;
-  opacity: 0.03;
-  background-size: 128px 128px;
+@utility dotted-grid {
+  background-image: radial-gradient(var(--line-strong) 1px, transparent 1.2px);
+  background-size: 11px 11px;
 }
 
-@keyframes drift {
+/* ---------- sidebar ---------- */
+
+.side {
+  width: 232px;
+  transition: width 260ms var(--ease-base);
+}
+.side .fade {
+  transition: opacity 130ms ease-out 120ms;
+}
+[data-side="collapsed"] .side {
+  width: 68px;
+  transition-delay: 80ms;
+}
+/* Labels leave first, then the width follows. */
+[data-side="collapsed"] .side .fade {
+  opacity: 0;
+  transition-delay: 0ms;
+}
+
+/* ---------- hero ---------- */
+
+.screen-curve {
+  height: var(--hero-h);
+  clip-path: url(#screen-curve);
+}
+.under-hero {
+  /* 32px of real overlap, measured from the middle of the curve. */
+  margin-top: calc(-32px - var(--hero-h) * var(--arc) / 2);
+}
+@media (max-width: 767px) {
+  :root {
+    --arc: 0.05;
+  }
+}
+@keyframes dot-fill {
   from {
-    transform: translate3d(-12px, -8px, 0);
+    transform: scaleX(0);
   }
-  to {
-    transform: translate3d(12px, 12px, 0);
+}
+.dot-fill {
+  transform-origin: left;
+  animation: dot-fill 6s linear both;
+}
+
+/* ---------- stage ---------- */
+
+.stage-box {
+  --h: min(100dvh - 220px, 720px);
+  width: min(100%, max(214px, calc(var(--h) * 9 / 16)));
+  aspect-ratio: 9 / 16;
+  container-type: inline-size;
+}
+/* Phones: the scene strip may sit below the fold, so the picture gets that room. */
+@media (max-width: 767px) {
+  .stage-box {
+    --h: min(100dvh - 148px, 720px);
   }
+}
+/* In the drill, the card around the stage needs room of its own. */
+.drill-stage .stage-box:not([data-full="true"]) {
+  --h: min(100dvh - 292px, 720px);
+}
+.stage-box[data-full="true"] {
+  --h: calc(100dvh - 24px);
+}
+
+.stage-glow {
+  opacity: 0.35;
+}
+[data-theme="paper"] .stage-glow {
+  display: none;
 }
 
 /* ---------- small loops ---------- */
@@ -248,11 +283,11 @@
   0%,
   100% {
     transform: scale(1);
-    opacity: 0.5;
+    opacity: 0.42;
   }
   50% {
-    transform: scale(1.16);
-    opacity: 0.16;
+    transform: scale(1.22);
+    opacity: 0.12;
   }
 }
 .halo {
@@ -261,10 +296,10 @@
 @keyframes shimmer {
   0%,
   100% {
-    opacity: 0.4;
+    opacity: 0.45;
   }
   50% {
-    opacity: 0.9;
+    opacity: 0.95;
   }
 }
 .shimmer {
@@ -275,17 +310,17 @@
     transform: translateX(-120%);
   }
   to {
-    transform: translateX(520%);
+    transform: translateX(420%);
   }
 }
 .travel {
   animation: travel 1.5s var(--ease-base) infinite;
 }
 @keyframes scan {
-  0% {
+  from {
     transform: translateY(-10%);
   }
-  100% {
+  to {
     transform: translateY(560%);
   }
 }
@@ -293,11 +328,11 @@
   animation: scan 1.8s ease-in-out infinite alternate;
 }
 @keyframes ring-pulse {
-  0% {
+  from {
     transform: scale(1);
     opacity: 0.9;
   }
-  100% {
+  to {
     transform: scale(1.28);
     opacity: 0;
   }
@@ -320,20 +355,6 @@
 .think-dot {
   animation: dot 1.2s ease-in-out infinite;
 }
-@keyframes light-step {
-  0%,
-  22% {
-    opacity: 1;
-  }
-  30%,
-  100% {
-    opacity: 0;
-  }
-}
-.light-step {
-  animation: light-step 8s linear infinite both;
-}
-
 /* The 25 second limit. It is information, so it also runs with reduced motion. */
 @keyframes ring-drain {
   from {
@@ -348,48 +369,32 @@
   animation: ring-drain 25s linear both;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .light-step {
+/* ---------- dialogs, sheets, popovers ---------- */
+
+@keyframes fade-in {
+  from {
     opacity: 0;
   }
-  .ambient::before,
-  .ambient::after,
-  .halo,
-  .shimmer,
-  .travel,
-  .scan,
-  .ring-pulse,
-  .think-dot,
-  .light-step {
-    animation: none;
-  }
-  .press:hover:not(:disabled),
-  .press:active:not(:disabled) {
-    transform: none;
-  }
 }
-
-/* ---------- sheets and dialogs ---------- */
-
 @keyframes sheet-up {
   from {
     transform: translateY(100%);
   }
 }
-@keyframes sheet-side {
+@keyframes sheet-right {
   from {
     transform: translateX(100%);
   }
 }
-@keyframes sheet-pop {
+@keyframes drawer-left {
   from {
-    opacity: 0;
-    transform: translateY(12px) scale(0.98);
+    transform: translateX(-100%);
   }
 }
-@keyframes fade-in {
+@keyframes pop {
   from {
     opacity: 0;
+    transform: translateY(8px) scale(0.98);
   }
 }
 .veil[data-state="open"] {
@@ -404,39 +409,53 @@
 .sheet[data-state="closed"] {
   animation: sheet-up 180ms ease-in reverse forwards;
 }
-.pop[data-state="open"] {
-  animation: sheet-pop 200ms var(--ease-base);
+.drawer[data-state="open"] {
+  animation: drawer-left 260ms var(--ease-base);
+}
+.drawer[data-state="closed"] {
+  animation: drawer-left 180ms ease-in reverse forwards;
+}
+.pop[data-state="open"],
+.pop[data-state="delayed-open"] {
+  animation: pop 180ms var(--ease-base);
 }
 @media (min-width: 768px) {
-  .sheet[data-side="right"][data-state="open"] {
-    animation-name: sheet-side;
+  .sheet[data-side="right"][data-state] {
+    animation-name: sheet-right;
   }
-  .sheet[data-side="right"][data-state="closed"] {
-    animation-name: sheet-side;
-  }
-  .sheet[data-side="center"][data-state="open"],
-  .sheet[data-side="center"][data-state="closed"] {
-    animation-name: sheet-pop;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .sheet[data-state],
-  .pop[data-state] {
-    animation-name: fade-in !important;
+  .sheet[data-side="center"][data-state] {
+    animation-name: pop;
   }
 }
 
-@keyframes rule-link {
-  from {
-    stroke-dashoffset: 1;
-  }
-}
-.rule-link {
-  stroke-dasharray: 1;
-  animation: rule-link 260ms var(--ease-base);
-}
+/* ---------- calm mode: the system asks for it, or Settings does ---------- */
+
 @media (prefers-reduced-motion: reduce) {
-  .rule-link {
+  .halo,
+  .shimmer,
+  .travel,
+  .scan,
+  .ring-pulse,
+  .think-dot,
+  .dot-fill {
     animation: none;
   }
+  .sheet[data-state],
+  .drawer[data-state],
+  .pop[data-state] {
+    animation-name: fade-in !important;
+  }
+  .side,
+  .side .fade {
+    transition: none;
+  }
+}
+[data-motion="reduce"] :is(.halo, .shimmer, .travel, .scan, .ring-pulse, .think-dot, .dot-fill) {
+  animation: none;
+}
+[data-motion="reduce"] :is(.sheet, .drawer, .pop)[data-state] {
+  animation-name: fade-in !important;
+}
+[data-motion="reduce"] :is(.side, .side .fade) {
+  transition: none;
 }

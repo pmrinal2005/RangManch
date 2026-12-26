@@ -10,13 +10,13 @@ import type { Lang } from "./contracts";
  */
 const urbanist = localFont({
   src: "../../node_modules/@fontsource-variable/urbanist/files/urbanist-latin-wght-normal.woff2",
-  weight: "400 700",
+  weight: "400 800",
   display: "swap",
   variable: "--font-urbanist",
 });
 const devanagari = localFont({
   src: "../../node_modules/@fontsource-variable/noto-sans-devanagari/files/noto-sans-devanagari-devanagari-wght-normal.woff2",
-  weight: "400 700",
+  weight: "400 800",
   display: "swap",
   preload: false,
   adjustFontFallback: false,
@@ -25,7 +25,7 @@ const devanagari = localFont({
 });
 const bengali = localFont({
   src: "../../node_modules/@fontsource-variable/noto-sans-bengali/files/noto-sans-bengali-bengali-wght-normal.woff2",
-  weight: "400 700",
+  weight: "400 800",
   display: "swap",
   preload: false,
   adjustFontFallback: false,
@@ -34,7 +34,7 @@ const bengali = localFont({
 });
 const tamil = localFont({
   src: "../../node_modules/@fontsource-variable/noto-sans-tamil/files/noto-sans-tamil-tamil-wght-normal.woff2",
-  weight: "400 700",
+  weight: "400 800",
   display: "swap",
   preload: false,
   adjustFontFallback: false,
@@ -43,7 +43,7 @@ const tamil = localFont({
 });
 const telugu = localFont({
   src: "../../node_modules/@fontsource-variable/noto-sans-telugu/files/noto-sans-telugu-telugu-wght-normal.woff2",
-  weight: "400 700",
+  weight: "400 800",
   display: "swap",
   preload: false,
   adjustFontFallback: false,
@@ -52,7 +52,7 @@ const telugu = localFont({
 });
 const gujarati = localFont({
   src: "../../node_modules/@fontsource-variable/noto-sans-gujarati/files/noto-sans-gujarati-gujarati-wght-normal.woff2",
-  weight: "400 700",
+  weight: "400 800",
   display: "swap",
   preload: false,
   adjustFontFallback: false,
@@ -61,7 +61,7 @@ const gujarati = localFont({
 });
 const kannada = localFont({
   src: "../../node_modules/@fontsource-variable/noto-sans-kannada/files/noto-sans-kannada-kannada-wght-normal.woff2",
-  weight: "400 700",
+  weight: "400 800",
   display: "swap",
   preload: false,
   adjustFontFallback: false,
@@ -70,7 +70,7 @@ const kannada = localFont({
 });
 const malayalam = localFont({
   src: "../../node_modules/@fontsource-variable/noto-sans-malayalam/files/noto-sans-malayalam-malayalam-wght-normal.woff2",
-  weight: "400 700",
+  weight: "400 800",
   display: "swap",
   preload: false,
   adjustFontFallback: false,
@@ -79,7 +79,7 @@ const malayalam = localFont({
 });
 const gurmukhi = localFont({
   src: "../../node_modules/@fontsource-variable/noto-sans-gurmukhi/files/noto-sans-gurmukhi-gurmukhi-wght-normal.woff2",
-  weight: "400 700",
+  weight: "400 800",
   display: "swap",
   preload: false,
   adjustFontFallback: false,
@@ -88,7 +88,7 @@ const gurmukhi = localFont({
 });
 const oriya = localFont({
   src: "../../node_modules/@fontsource-variable/noto-sans-oriya/files/noto-sans-oriya-oriya-wght-normal.woff2",
-  weight: "400 700",
+  weight: "400 800",
   display: "swap",
   preload: false,
   adjustFontFallback: false,

@@ -5,11 +5,15 @@ import { useRecorder } from "@/lib/hooks/useRecorder";
 import { engine, useApp } from "@/lib/state/engine";
 import { S } from "@/lib/strings";
 import { cx } from "../common/Button";
-import { MicOrb } from "../home/MicOrb";
+import { MicButton } from "../home/MicButton";
 import { Waveform } from "../home/Waveform";
 
+/**
+ * Speak or tap. Both buttons are always here, always look the same, and sit in
+ * an order that was shuffled once for this story.
+ */
 export function AnswerDock() {
-  const { phase, story, optionOrder, chosen, answer, ask, origin, online } = useApp();
+  const { phase, story, choiceOrder, chosen, answer, ask, origin, online } = useApp();
   const [micOff, setMicOff] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [shake, setShake] = useState(0);
@@ -17,18 +21,18 @@ export function AnswerDock() {
     audio: (audio) => void engine.answer({ audio }),
     empty: () => {
       setShake((n) => n + 1);
-      setNote(S.mic.empty);
+      setNote(S.composer.empty);
     },
     denied: () => setMicOff(true),
   });
-  const { reset, state } = rec;
+  const { reset, state, cancel } = rec;
   const judging = phase === "judging";
   useEffect(() => {
     if (phase === "answering" && state === "processing") reset();
   }, [phase, state, reset]);
   if (!story) return null;
 
-  // Showcases never call the server, so nothing can listen to a spoken answer.
+  // Finished stories never call the server, so nothing can listen to a spoken answer there.
   const speak = origin === "live" && !micOff && ask < 2 && online;
   const heard = answer?.heardEnglish;
   const label = judging
@@ -38,10 +42,11 @@ export function AnswerDock() {
         ? S.question.unclear
         : S.question.tapOne
       : state === "requesting"
-        ? S.mic.asking
+        ? S.composer.asking
         : state === "recording"
-          ? S.mic.stop
+          ? S.composer.stop
           : S.question.say;
+  const labels = { safe: story.question.safeLabel, unsafe: story.question.unsafeLabel };
 
   return (
     <motion.section
@@ -50,12 +55,11 @@ export function AnswerDock() {
       animate={{ y: 0, opacity: 1 }}
       exit={{ y: 80, opacity: 0 }}
       transition={{ type: "spring", stiffness: 320, damping: 28 }}
-      className="fixed inset-x-0 bottom-0 z-40 rounded-t-stage border border-line-strong bg-overlay p-4 pb-[calc(16px+env(safe-area-inset-bottom))] md:absolute md:inset-x-auto md:bottom-4 md:left-1/2 md:-ml-[220px] md:w-[440px] md:rounded-stage md:p-5"
+      className="z-40 rounded-t-stage border border-line-strong bg-overlay p-4 text-text shadow-float max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:pb-[calc(16px+env(safe-area-inset-bottom))] md:absolute md:inset-x-2 md:bottom-2 md:rounded-[20px]"
     >
       {speak && (
-        <Waveform bars={32} height={44} mode={state === "recording" ? "live" : judging ? "collapsed" : "idle"} levels={rec.levels}>
-          <MicOrb
-            size={80}
+        <Waveform bars={24} height={40} mode={state === "recording" ? "live" : judging ? "flat" : "idle"} levels={rec.levels}>
+          <MicButton
             state={phase === "answering" ? state : "processing"}
             secondsLeft={rec.secondsLeft}
             shake={shake}
@@ -68,38 +72,44 @@ export function AnswerDock() {
           />
         </Waveform>
       )}
-      <p role="status" className={cx("text-center text-body font-semibold", speak ? "mb-3 mt-4" : "mb-3")}>
+      <div role="status" className={cx("text-center text-body font-semibold", speak ? "mb-3 mt-3.5" : "mb-3")}>
         {heard ? (
           <>
-            <span className="font-medium text-text-2">{S.question.youSaid} </span>
-            {heard}
-            <span className="block text-meta font-medium text-text-2">{S.question.english}</span>
+            <span className="text-text-2">{S.question.youSaid}</span> {heard}
           </>
         ) : (
           (note ?? label)
         )}
-      </p>
-      <div className="grid grid-cols-2 gap-3">
-        {optionOrder.map((id) => {
-          const option = story.question.options.find((o) => o.id === id);
+        {judging && (
+          <span aria-hidden className="ml-2 inline-flex gap-1 align-middle">
+            {[0, 1, 2].map((i) => (
+              <span key={i} className="think-dot size-1.5 rounded-full bg-accent" style={{ animationDelay: `${i * 0.16}s` }} />
+            ))}
+          </span>
+        )}
+      </div>
+      <div className="grid grid-cols-2 gap-2.5">
+        {choiceOrder.map((id) => {
           const picked = chosen === id;
           return (
             <motion.button
               key={id}
               type="button"
               lang={story.language}
-              disabled={judging || state === "recording" || phase === "question"}
-              onClick={() => void engine.answer({ option: id })}
-              animate={picked ? { scale: [1, 1.04, 1] } : { scale: 1 }}
-              transition={picked ? { repeat: Infinity, duration: 0.8 } : undefined}
+              disabled={judging}
+              onClick={() => {
+                cancel();
+                void engine.answer({ choice: id });
+              }}
+              whileTap={{ scale: 0.97 }}
               className={cx(
-                "min-h-14 rounded-btn border-2 bg-surface-2 px-3 py-2 font-semibold !leading-[1.35] text-text transition-opacity hover:border-text-2",
-                ask === 2 ? "min-h-[76px] border-violet text-[18px] shadow-[0_0_24px_-4px_var(--violet)]" : "border-line-strong text-[16px]",
-                picked && "border-violet",
-                judging && chosen && !picked && "opacity-40",
+                "min-h-14 rounded-btn border-2 bg-surface-2 px-3 py-2 font-bold !leading-[1.35] text-text transition-[opacity,border-color] duration-150 hover:border-text-2",
+                ask === 2 ? "min-h-[76px] text-[18px]" : "text-body",
+                picked ? "border-focus" : ask === 2 ? "border-text-2" : "border-line-strong",
+                judging && chosen && !picked && "opacity-45",
               )}
             >
-              {option?.label}
+              {labels[id]}
             </motion.button>
           );
         })}

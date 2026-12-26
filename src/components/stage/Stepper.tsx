@@ -11,47 +11,36 @@ export function Stepper({ compact }: { compact?: boolean }) {
   const { phase } = useApp();
   const at = stepIndex(phase);
   const current = Math.min(at, 4);
+  const spoken = S.stepOf(current + 1, S.steps[current]);
   if (compact) {
     return (
-      <div className="flex items-center gap-3">
-        <div aria-hidden className="flex flex-1 gap-1.5">
+      <div className="flex items-center gap-3" role="img" aria-label={spoken}>
+        <span aria-hidden className="flex flex-1 gap-1.5">
           {S.steps.map((s, i) => (
-            <span key={s} className="h-1 flex-1 overflow-hidden rounded-full bg-line-strong">
-              <span className={cx("block size-full origin-left rounded-full transition-transform duration-500", i < at ? "bg-ok" : "bg-violet", i <= at ? "scale-x-100" : "scale-x-0")} />
-            </span>
+            <span key={s} className={cx("h-1 flex-1 rounded-full transition-colors duration-300", i < at ? "bg-ok" : i === at ? "bg-focus" : "bg-line-strong")} />
           ))}
-        </div>
-        <p className="text-meta font-semibold text-text" aria-label={S.stepOf(current + 1, S.steps[current])}>
+        </span>
+        <span aria-hidden className="min-w-14 text-right text-meta font-bold">
           {S.steps[current]}
-        </p>
+        </span>
       </div>
     );
   }
   return (
-    <ol className="flex items-center" aria-label={S.stepOf(current + 1, S.steps[current])}>
+    <ol className="flex items-center gap-1" aria-label={spoken}>
       {S.steps.map((name, i) => {
         const done = i < at;
         const now = i === at;
         return (
           <Fragment key={name}>
-            {i > 0 && (
-              <li aria-hidden className="relative mx-1 h-0.5 w-3 overflow-hidden rounded-full bg-line-strong 2xl:mx-1.5 2xl:w-9">
-                <span className={cx("absolute inset-0 origin-left bg-ok transition-transform duration-500", i <= at ? "scale-x-100" : "scale-x-0")} />
-              </li>
-            )}
+            {i > 0 && <li aria-hidden className={cx("h-0.5 w-3 rounded-full transition-colors duration-300 xl:w-5", i <= at ? "bg-ok" : "bg-line-strong")} />}
             <li
               aria-current={now ? "step" : undefined}
-              className={cx("flex h-8 items-center gap-1.5 rounded-full px-1 text-[14px] 2xl:pr-3 font-medium transition-colors", now ? "bg-surface-2 !pr-3 text-text" : done ? "text-text-2" : "text-text-3")}
+              className={cx("flex h-8 items-center gap-1.5 rounded-full text-meta font-semibold transition-colors duration-300", now ? "bg-focus px-3 font-bold text-focus-ink" : "px-1.5", done ? "text-text-2" : !now && "text-text-3")}
             >
-              <span
-                className={cx(
-                  "grid size-6 place-items-center rounded-full text-meta font-bold",
-                  done ? "bg-ok text-bg" : now ? "bg-violet-fill text-white" : "border border-line-strong",
-                )}
-              >
-                {done ? <Check size={14} strokeWidth={3} aria-hidden /> : i + 1}
-              </span>
-              <span className={cx(!now && "max-2xl:sr-only")}>{name}</span>
+              {done && <Check size={15} strokeWidth={2.5} aria-hidden className="text-ok" />}
+              {name}
+              {done && <span className="sr-only"> (done)</span>}
             </li>
           </Fragment>
         );

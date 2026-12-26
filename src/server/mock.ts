@@ -1,5 +1,4 @@
 import { cookies } from "next/headers";
-import type { Quota } from "@/lib/contracts";
 import { isFixtureId, type FixtureId } from "@/fixtures/stories";
 
 /**
@@ -35,17 +34,17 @@ export const reject = (status: number, field?: string, headers?: HeadersInit) =>
 
 const today = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10); // India time
 
-export async function readQuota(): Promise<Quota> {
+/** Stories left today for this browser. */
+export async function readRemaining(): Promise<number> {
   const [day, used] = ((await cookies()).get(COOKIE)?.value ?? "").split("_");
   const n = day === today() ? Math.max(0, parseInt(used, 10) || 0) : 0;
-  return { left: Math.max(0, DAILY_STORIES - n), total: DAILY_STORIES };
+  return Math.max(0, DAILY_STORIES - n);
 }
 
-export async function spendStory(): Promise<Quota> {
-  const before = await readQuota();
-  const left = Math.max(0, before.left - 1);
+export async function spendStory(): Promise<number> {
+  const left = Math.max(0, (await readRemaining()) - 1);
   (await cookies()).set(COOKIE, `${today()}_${DAILY_STORIES - left}`, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 86_400 });
-  return { left, total: DAILY_STORIES };
+  return left;
 }
 
 export async function readJson(req: Request): Promise<unknown> {

@@ -99,6 +99,8 @@ export const S = {
     denied: "Mic is off. Type your story instead.",
     empty: "I could not hear that. Try again.",
     noKey: "Add your Sarvam key (top of the page) to make your own story. Your idea is kept.",
+    /** A story that was still being made when something went wrong. */
+    unfinished: "That story did not finish making. Press Create to try again. Your idea is kept.",
     seconds: (n: number) => `${n} seconds left`,
     ideas: "Idea starters",
     ideasHint: "Pick one, then read it aloud.",
@@ -375,6 +377,12 @@ export const S = {
     network: "The connection dropped. Please try again.",
     translate: "That language is not ready. Keeping the current one.",
     endingMissing: "That ending was not saved. Try the other answer.",
+    /** The story's server-side state could not be read, so it is being made again. */
+    lost: "That story could not be picked up where it left off, so it is being made again.",
+    lostAgain: "That story could not be picked up again. Please start it once more.",
+    keyRejected: "Sarvam rejected that key. Add a working one and press Create again. Your idea is kept.",
+    /** A showcase line that has no recording in this language is spoken live. */
+    liveShowcase: "This language is not recorded yet, so showcase lines are spoken live with the key in use.",
     dismiss: "Dismiss",
   },
   error: { stage: "The story got stuck", retry: "Try again", watch: "Showcases", home: "Home", page: "Something tripped backstage", pageText: "The scene did not load. Nothing you saved is lost." },

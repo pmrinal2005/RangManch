@@ -50,7 +50,7 @@ export function POST(req: Request) {
     };
     await createSession(id, session);
     return Response.json({ extraction });
-  });
+  }, { creates: true });
 }
 
 /** By script. Devanagari is read as Hindi; the viewer can switch language. */

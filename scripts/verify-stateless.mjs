@@ -20,13 +20,16 @@ const check = (name, ok, extra = "") => {
 
 const held = {};
 let turn = 0;
+/** What the browser now sends: its own secret, which does not change with the Sarvam key. */
+const SESSION = "a".repeat(64);
+const OTHER_SESSION = "b".repeat(64);
 /** Behaves like src/lib/api.ts, and lands on a different instance every time. */
 async function post(path, body, { port, headers = {}, sealed } = {}) {
   const form = body instanceof FormData;
   const id = form ? body.get("storyId") : body.storyId;
   const carry = sealed ?? (held[id] ? { [id]: held[id] } : undefined);
   if (carry) form ? body.set("sealed", JSON.stringify(carry)) : (body = { ...body, sealed: carry });
-  const r = await fetch(`http://127.0.0.1:${port ?? 3121 + (turn++ % 2)}/api/${path}`, { method: "POST", headers: { ...headers, ...(form ? {} : { "content-type": "application/json" }) }, body: form ? body : JSON.stringify(body) });
+  const r = await fetch(`http://127.0.0.1:${port ?? 3121 + (turn++ % 2)}/api/${path}`, { method: "POST", headers: { "x-rm-session": SESSION, ...headers, ...(form ? {} : { "content-type": "application/json" }) }, body: form ? body : JSON.stringify(body) });
   const json = await r.json().catch(() => ({}));
   for (const [k, v] of Object.entries(json.sealed ?? {})) held[k] = { ...held[k], ...v };
   return { status: r.status, body: json };
@@ -56,9 +59,15 @@ try {
   check("language switch", (await post("translate", { storyId: id, language: "hi", sceneIds: ["s1", "q"] })).status === 200);
 
   const forged = { [id]: { ...held[id], spine: held[id].spine.slice(0, -8) + "AAAAAAA=" } };
-  check("a tampered session is refused", (await post("asset", { storyId: id, assetId: "crow" }, { sealed: forged })).status === 422);
+  // 410: the story cannot be read on this server, so the page starts it again
+  // instead of showing "the story got stuck".
+  check("a tampered session is refused", (await post("asset", { storyId: id, assetId: "crow" }, { sealed: forged })).status === 410);
   const moved = { [id]: { ...held[id], mode: held[id].idea } };
-  check("a field cannot be swapped for another", (await post("asset", { storyId: id, assetId: "crow" }, { sealed: moved })).status === 422);
+  check("a field cannot be swapped for another", (await post("asset", { storyId: id, assetId: "crow" }, { sealed: moved })).status === 410);
+  const other = await post("asset", { storyId: id, assetId: "crow" }, { headers: { "x-rm-session": OTHER_SESSION } });
+  check("another browser cannot read the story", other.status === 410, JSON.stringify(other).slice(0, 200));
+  const swapped = await post("asset", { storyId: id, assetId: "crow" }, { headers: { "x-sarvam-key": "another-key-000000" } });
+  check("the story survives a changed Sarvam key", swapped.status === 200, JSON.stringify(swapped).slice(0, 200));
 
   const page = new FormData();
   page.set("file", new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], { type: "image/png" }), "page.png");

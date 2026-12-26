@@ -60,6 +60,8 @@ export async function sfetch(
 ): Promise<unknown> {
   let json = init.json;
   for (let attempt = 0; ; attempt++) {
+    // null means the connection dropped or timed out; that is retried below,
+    // outside the slot, so the concurrency limit keeps its bookkeeping.
     const res = await slot(async () => {
       try {
         return await fetch(BASE + path, {
@@ -71,9 +73,18 @@ export async function sfetch(
           redirect: "error",
         });
       } catch {
-        throw new SarvamError(504, "network or timeout");
+        return null;
       }
     });
+    if (!res) {
+      // One dropped connection or a slow cold start must not end a story.
+      if (attempt < 1) {
+        await pause(600);
+        if (init.smaller) json = init.smaller();
+        continue;
+      }
+      throw new SarvamError(504, "network or timeout");
+    }
     if (res.ok) return res.json();
 
     const body = (await res.json().catch(() => ({}))) as { error?: { message?: string; code?: string; param?: string } };

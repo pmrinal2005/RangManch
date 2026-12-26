@@ -6,20 +6,16 @@
 //   node scripts/record-showcases.mjs --all --yes     all eleven languages (about 45 credits)
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { execFileSync } from "node:child_process";
 import { importTs, sarvam } from "./lib.mjs";
 
 /** The app reads this list, so a language is only offered as voiced once it is recorded. */
 const VOICED_FILE = "src/fixtures/voiced.json";
 const ALL = ["hi", "en", "ta", "bn", "mr", "te", "gu", "kn", "ml", "pa", "or"];
 const LANGS = process.argv.includes("--all") ? ALL : JSON.parse(readFileSync(VOICED_FILE, "utf8"));
-// Which line each voice reads: N narrator, M man, W woman.
-const CAST = {
-  peacock: { N: "s1a s2a unsafe1a", M: "s1b s3a q re safe1a unsafe2a", W: "s2b s3b safe2a unsafe1b" },
-  elephant: { N: "s1a s2a unsafe1a", M: "s1b s3a q re safe2a unsafe2a", W: "s2b s3b safe1a unsafe1b" },
-  kite: { N: "s1a s2a unsafe1a", W: "s2b s3a safe1a unsafe1b", M: "s1b s3b q re safe2a unsafe2a" },
-  spill: { N: "s1a unsafe1b", M: "s1b s2b s3b safe1a unsafe2a", W: "s2a s3a q re safe2a unsafe1a" },
-};
-
+// Which line each voice reads: N narrator, M man, W woman. The same cast is used by
+// the server when it speaks a line that was never recorded, so the voices match.
+const { CAST } = await importTs("src/fixtures/cast.ts");
 const { VOICES } = await importTs("src/server/voices.ts");
 const jobs = [];
 for (const [story, cast] of Object.entries(CAST)) {
@@ -74,4 +70,6 @@ for (let i = 0; i < jobs.length; i += 3) {
 }
 console.log(`Done. ${jobs.length - failed} recorded, ${failed} failed.`);
 if (!failed) writeFileSync(VOICED_FILE, `${JSON.stringify(LANGS)}\n`);
+// The app only asks for recordings that exist, so this list must follow the files.
+execFileSync(process.execPath, ["scripts/audio-manifest.mjs"], { stdio: "inherit" });
 process.exit(failed ? 1 : 0);

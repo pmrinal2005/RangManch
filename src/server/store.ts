@@ -101,6 +101,17 @@ function writeCarried(id: string, data: object): void {
   }
 }
 
+/**
+ * The story was carried here, but it cannot be read: sealed under another
+ * secret, or tampered with. That is not a bad request, it is a story that no
+ * longer exists on this server, and the caller is told so it can say so.
+ */
+export class SessionLost extends Error {
+  constructor(public id: string) {
+    super(`session lost ${id}`);
+  }
+}
+
 function readCarried(id: string): Record<string, unknown> | null {
   const carry = carried.getStore();
   const fields = carry?.incoming[id];
@@ -108,7 +119,9 @@ function readCarried(id: string): Record<string, unknown> | null {
   const out: Record<string, unknown> = {};
   for (const [field, blob] of Object.entries(fields)) {
     const value = unseal(carry.secret, id, field, blob);
-    if (value !== undefined) out[field] = value;
+    // One field that cannot be read means the whole story cannot be trusted.
+    if (value === undefined) throw new SessionLost(id);
+    out[field] = value;
   }
   return "mode" in out ? out : null;
 }

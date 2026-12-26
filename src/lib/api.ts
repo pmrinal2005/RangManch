@@ -1,14 +1,16 @@
 import type { z } from "zod";
 import { getApiKey } from "./storage/apiKey";
+import { getSessionSecret } from "./storage/session";
 
 /** Small client calls only. Every response is checked before it is used. */
-export type ApiErrorKind = "busy" | "quota" | "bad-request" | "unavailable" | "network" | "bad-response" | "aborted";
+export type ApiErrorKind = "busy" | "quota" | "bad-request" | "unavailable" | "network" | "bad-response" | "aborted" | "lost" | "need-key";
 
 export class ApiError extends Error {
   constructor(
     public kind: ApiErrorKind,
     public path: string,
-    detail = "",
+    /** For "bad-request": the field the server rejected, so a lost story can be told from a bad input. */
+    public detail = "",
   ) {
     super(`${path}: ${kind}${detail ? ` (${detail})` : ""}`);
   }
@@ -85,6 +87,9 @@ function devQuery(): string {
   return rehearsal;
 }
 
+/** `/api/tts?live=1` keeps its own query; a rehearsal is appended to it. */
+const withQuery = (path: string, extra: string) => (!extra ? path : `${path}${path.includes("?") ? "&" : "?"}${extra.slice(1)}`);
+
 export async function call<T extends z.ZodType>(
   path: string,
   body: Record<string, unknown> | FormData,
@@ -106,10 +111,17 @@ export async function call<T extends z.ZodType>(
       attachSession(body);
       const payload = isForm ? body : JSON.stringify(smaller ? { ...body, smaller: true } : body);
       if (isForm && smaller) body.set("smaller", "true");
-      res = await fetch(`/api/${path}${devQuery()}`, {
+      res = await fetch(`/api/${withQuery(path, devQuery())}`, {
         method: "POST",
         body: payload,
-        headers: { ...(isForm ? {} : { "content-type": "application/json" }), "x-attempt": String(attempt), ...(getApiKey() ? { "x-sarvam-key": getApiKey() } : {}) },
+        headers: {
+          ...(isForm ? {} : { "content-type": "application/json" }),
+          "x-attempt": String(attempt),
+          // The story's carried state is sealed under this, not under the Sarvam key,
+          // so changing or removing the key never loses a story in progress.
+          ...(getSessionSecret() ? { "x-rm-session": getSessionSecret() } : {}),
+          ...(getApiKey() ? { "x-sarvam-key": getApiKey() } : {}),
+        },
         signal: timer.signal,
         cache: "no-store",
       });
@@ -132,9 +144,13 @@ export async function call<T extends z.ZodType>(
     }
     if (res.status === 402) throw new ApiError("quota", path);
     if (res.status === 403) {
-      if (typeof window !== "undefined") window.dispatchEvent(new Event("rm:bad-key"));
-      throw new ApiError("unavailable", path, "key rejected");
+      const missingKey = /"needKey"\s*:\s*true/.test(text);
+      if (typeof window !== "undefined") window.dispatchEvent(new Event(missingKey ? "rm:need-key" : "rm:bad-key"));
+      throw new ApiError(missingKey ? "need-key" : "unavailable", path, missingKey ? "key needed" : "key rejected");
     }
+    // The story being continued no longer exists on the server: sealed under
+    // another secret, or the page is from before a deploy. Recoverable by starting it again.
+    if (res.status === 410) throw new ApiError("lost", path);
     if (res.status === 422 || res.status === 400) {
       let field = "unknown";
       try {

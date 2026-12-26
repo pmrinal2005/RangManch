@@ -86,6 +86,8 @@ export interface AppState {
   leaveTo: string | null;
   /** The card or slide that grows into the stage. */
   launch: string | null;
+  /** What was typed into the box, so it is still there if a story does not finish. */
+  draft: string | null;
 }
 
 export const IDLE_SLOTS: Record<Slot, SlotStatus> = {
@@ -139,6 +141,7 @@ export const initialState: AppState = {
   dialog: null,
   leaveTo: null,
   launch: null,
+  draft: null,
 };
 
 /** event -> { from: to }. Anything not listed here cannot happen. */
@@ -179,8 +182,8 @@ export function nextPhase(phase: Phase, event: FlowEvent): Phase | null {
 
 /** What survives a reset: facts about the visitor, never about a story. */
 function keep(s: AppState): Partial<AppState> {
-  const { remaining, perDay, products, sampleServer, exhausted, online, muted, captions, toasts, dialog, launch } = s;
-  return { remaining, perDay, products, sampleServer, exhausted, online, muted, captions, toasts, dialog, launch };
+  const { remaining, perDay, products, sampleServer, exhausted, online, muted, captions, toasts, dialog, launch, draft } = s;
+  return { remaining, perDay, products, sampleServer, exhausted, online, muted, captions, toasts, dialog, launch, draft };
 }
 
 /** The only place the phase changes. Illegal moves return the same state. */

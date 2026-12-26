@@ -31,6 +31,7 @@ import { CAPTION_SIZE, drawAssetSquare } from "../render/draw";
 import { clearLayoutCache } from "../render/layout";
 import { drawWide } from "../render/poster";
 import { isDrawable, prepareAsset, SKETCH_MS, type AssetMap, type PreparedAsset } from "../render/sketch";
+import { getApiKey } from "../storage/apiKey";
 import { loadRecent, saveRecent, type RecentRecord } from "../storage/recents";
 import { CAPTION_SCALE, settings } from "../storage/settings";
 import { S } from "../strings";
@@ -122,6 +123,10 @@ export class StoryEngine {
   /** A page picked on Home, on its way to the drill. In memory only. */
   private pendingPage: File | null = null;
   private dialogPaused = false;
+  /** True once a story the server could not continue has been started again. */
+  private relaunched = false;
+  /** Said once per showcase: some lines are being spoken live rather than played. */
+  private liveNote = false;
 
   /* ---------- store ---------- */
 
@@ -299,6 +304,8 @@ export class StoryEngine {
     this.still = null;
     this.savedId = null;
     this.dialogPaused = false;
+    this.relaunched = false;
+    this.liveNote = false;
     this.advanced = true;
     this.lastLine = null;
     this.home = null;
@@ -351,6 +358,8 @@ export class StoryEngine {
 
   async submitIdea(idea: { audio: Blob; hint?: string } | { text: string }) {
     if (!this.flow("SEND", { origin: "live", mode: "open", error: false, composerNote: null, choiceOrder: this.shuffled(), launch: "composer" })) return;
+    // The words stay in the box until a story actually starts, so nothing typed is ever lost.
+    if ("text" in idea) this.patch({ draft: idea.text });
     this.lastTry = () => void this.submitIdea(idea);
     void this.player.unlock();
     this.home = NEW_STORY;
@@ -534,6 +543,8 @@ export class StoryEngine {
     if (left > 0 && !this.reduced) await delay(left, signal);
     this.mark("curtain");
     this.lastTry = null;
+    // The story is playing, so the box no longer needs to hold the words.
+    this.patch({ draft: null });
     this.flow("PLAY", { curtain: this.state.curtain + 1 });
     this.enter("scene-1");
   }
@@ -698,8 +709,16 @@ export class StoryEngine {
         if (this.clips.get(key)) return;
         let clip: Clip | null = null;
         try {
-          const job = still ? still.audio(line.id, lang as Lang) : this.requestVoice(line, story, lang as Lang, quiet);
-          const data = await within(job, still ? 6000 : 25_000, null);
+          const job = () => (still ? still.audio(line.id, lang as Lang) : this.requestVoice(line, story, lang as Lang, quiet));
+          // A finished story only plays a recording: six seconds is plenty. With no key
+          // a showcase must stay silent and free, so it gets no live voice either.
+          const budget = !still || getApiKey() ? 25_000 : 6_000;
+          let data = await within(job(), budget, null);
+          // One dropped voice line must not leave a whole scene silent, so it is asked for once more.
+          if (!data && budget > 6_000 && !signal.aborted) {
+            await delay(900, signal).catch(() => undefined);
+            if (!signal.aborted) data = await within(job(), budget, null);
+          }
           clip = data ? await within(this.player.decode(data), 4000, null) : null;
           // The encoded voice is kept for "Recent". The mic recording never is.
           if (clip && data && !still) clip.data = data;
@@ -1148,14 +1167,47 @@ export class StoryEngine {
         const { scenes } = showcaseIn(s, lang);
         return [scenes[`${v}1`], scenes[`${v}2`]];
       },
-      audio: (lineId, lang) => {
+      audio: async (lineId, lang) => {
         const url = audioFor(lineId, lang);
-        return url ? this.file(url) : Promise.resolve(null);
+        // A recording that did not ship (or no recording at all in this language)
+        // is spoken with the key in use, so a showcase is never silent by accident.
+        if (url) {
+          const data = await this.file(url);
+          if (data) return data;
+        }
+        return this.speakShowcaseLine(s, lineId, lang);
       },
       translate: (lang) => showcaseIn(s, lang),
     };
     const main = Object.values(s.scenes).filter((c) => (MAIN_SLOTS as readonly Slot[]).includes(c.slot));
     await this.playStill(still, { path: `/showcase/${s.slug}`, origin: "showcase", story: s.story, main, assets: showcaseAssets(s), sample: false });
+  }
+
+  /**
+   * A showcase line that was never recorded is spoken live, and only when a key is
+   * in use: with no key the showcases stay caption-only and make no API calls.
+   */
+  private async speakShowcaseLine(s: Showcase, lineId: string, lang: Lang): Promise<ArrayBuffer | null> {
+    if (!getApiKey() || typeof window === "undefined") return null;
+    // ?fixture= and ?sim= rehearsals listen to nothing: they stay caption-only.
+    if (/(^|[?&])(fixture|sim)=/.test(window.location.search)) return null;
+    const { story, scenes } = showcaseIn(s, lang);
+    const text = story.question.reaskId === lineId ? story.question.reask : Object.values(scenes).flatMap((c) => c.lines).find((l) => l.id === lineId)?.text;
+    if (!text) return null;
+    try {
+      const res = await call("tts?live=1", { storyId: s.id, language: lang, lineId, text, speaker: "narrator" }, TtsResponse, { signal: this.session.signal, timeoutMs: 25_000 });
+      if (!res.audioBase64) return res.url ? this.file(res.url) : null;
+      if (!this.liveNote) {
+        this.liveNote = true;
+        this.toast(S.toast.liveShowcase);
+      }
+      const bin = atob(res.audioBase64);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out.buffer;
+    } catch {
+      return null; // Captions carry the story.
+    }
   }
 
   /** False when there is no such story on this device. */
@@ -1241,19 +1293,42 @@ export class StoryEngine {
   private fail(e: unknown) {
     if (this.session.signal.aborted || (e instanceof ApiError && e.kind === "aborted")) return;
     if (!(e instanceof ApiError)) console.warn("[rangmanch] story stopped:", e);
-    if (e instanceof ApiError && e.kind === "quota") {
+    const err = e instanceof ApiError ? e : null;
+    const kind = err?.kind ?? "network";
+    if (kind === "quota") {
       this.showcaseMode();
       return;
     }
-    this.explain(e);
+    // The key went away, or Sarvam rejected it, while the story was being made.
+    // Ask for a working one instead of showing a stuck stage, with the words kept.
+    if (kind === "need-key" || err?.detail === "key rejected") {
+      this.sendHome(kind === "need-key" ? S.composer.noKey : S.toast.keyRejected);
+      // Opens the key dialog, with the words still in the box.
+      if (typeof window !== "undefined") window.dispatchEvent(new Event("rm:need-key"));
+      return;
+    }
+    // The server cannot continue this story: it does not know it (sealed under another
+    // secret, or the page is older than the deploy). That used to end every step with
+    // 422 storyId and the page said the story got stuck. Make it again, once.
+    const unknownStory = kind === "lost" || (kind === "bad-request" && err?.detail === "storyId");
+    if (unknownStory && this.lastTry && !this.relaunched) {
+      const again = this.lastTry;
+      this.reset();
+      this.relaunched = true;
+      this.toast(S.toast.lost);
+      again?.();
+      return;
+    }
+    if (unknownStory) this.toast(S.toast.lostAgain, "error");
+    else this.explain(e);
     if (this.home === NEW_STORY && location.pathname === "/") {
       // It failed before the stage opened. Stay here, with the words still in the box.
-      this.reset();
+      this.reset(S.composer.unfinished);
       return;
     }
     this.session.abort();
     this.session = new AbortController();
-    // The stage stays lit behind the message.
+    // The stage stays lit behind the message, and "Try again" resends the idea.
     this.patch({ error: true, holding: false });
   }
 

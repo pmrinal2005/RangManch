@@ -24,7 +24,7 @@ const TABS: [TabId, string, LucideIcon][] = [
 ];
 
 export function Composer({ root }: { root: RefObject<HTMLDivElement | null> }) {
-  const { phase, composerNote, exhausted, online } = useApp();
+  const { phase, composerNote, exhausted, online, draft } = useApp();
   const router = useRouter();
   const [tab, setTab] = useState<TabId>("speak");
   const [text, setText] = useState("");
@@ -68,6 +68,19 @@ export function Composer({ root }: { root: RefObject<HTMLDivElement | null> }) {
     // Cancelled while the idea was being understood: the mic is ready again.
     if (phase === "home" || phase === "typing") reset();
   }, [phase, reset]);
+
+  // A story that did not finish puts the words back in the box, so "Create" can be pressed again.
+  const restored = useRef<string | null>(null);
+  useEffect(() => {
+    if (!draft) {
+      restored.current = null;
+      return;
+    }
+    if (restored.current === draft || text) return;
+    restored.current = draft;
+    setText(draft);
+    setTab("type");
+  }, [draft, text]);
 
   const choose = (next: string) => {
     if (rec.state === "recording") rec.cancel();

@@ -67,5 +67,5 @@ export function POST(req: Request) {
     const session: Session = { mode: "open", idea, language, title: head.title.slice(0, 80), brief: head.brief.slice(0, 240) };
     await createSession(storyId, session);
     return Response.json({ status: "ok", storyId, language, title: session.title, brief: session.brief, remainingStories, sample: false } satisfies Body);
-  });
+  }, { creates: true });
 }

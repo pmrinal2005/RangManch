@@ -15,6 +15,7 @@ import peacockText from "./text/peacock.json";
 import elephantText from "./text/elephant.json";
 import kiteText from "./text/kite.json";
 import spillText from "./text/spill.json";
+import manifest from "./audio-manifest.json";
 import voiced from "./voiced.json";
 
 type TextPack = { order: string[] } & Record<Lang, string[]>;
@@ -209,11 +210,20 @@ export function matchFixture(idea: string, mode: Mode): FixtureId | null {
   return FIXTURE_IDS.find((id) => SPECS[id].mode === mode && SPECS[id].match.test(idea)) ?? null;
 }
 
-/** Recorded with Bulbul v4 Flash (scripts/record-showcases.mjs). Others play with captions. */
-/** Languages with recorded showcase voices. scripts/record-showcases.mjs keeps this list. */
+/**
+ * Recorded with Bulbul v4 Flash (scripts/record-showcases.mjs). Others play with captions.
+ * Languages with recorded showcase voices; scripts/record-showcases.mjs keeps this list.
+ */
 const VOICED = voiced as Lang[];
+/**
+ * The exact files that shipped, written by scripts/audio-manifest.mjs. A line that is
+ * not in it is never requested: before, a recording that did not ship made the page ask
+ * for the file anyway, get a 404, and report "Sound unavailable" for the whole story.
+ */
+const FILES = manifest as Record<string, Record<string, string[]>>;
 export function audioUrl(id: FixtureId, lang: Lang, lineId: string): string | null {
-  return !VOICED.includes(lang) ? null : `/audio/${id}/${lang}/${lineId}.mp3`;
+  if (!VOICED.includes(lang)) return null;
+  return FILES[id]?.[lang]?.includes(lineId) ? `/audio/${id}/${lang}/${lineId}.mp3` : null;
 }
 
 /** The sample page behind the drill. Boxes are fractions of the page. */

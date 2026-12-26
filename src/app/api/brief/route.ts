@@ -37,7 +37,7 @@ export function POST(req: Request) {
       suitable: {
         type: "noul",
         instructions:
-          "Is this a suitable idea for an animated story shown to children, families and workers? Workplace hazards, health lessons and everyday dangers taught safely are suitable. Sexual content, graphic violence, self-harm, hate, or instructions for causing harm are not.",
+          "Is this a suitable idea for an animated story shown to children, families and workers? Ordinary story ideas are suitable, including folk tales, fairy tales and fables with hunters, wild animals or mild peril, and workplace hazards, health lessons and everyday dangers taught safely. Not suitable: sexual content, graphic violence or gore, self-harm, hate, or instructions for causing harm.",
       },
       language: {
         type: "choice",

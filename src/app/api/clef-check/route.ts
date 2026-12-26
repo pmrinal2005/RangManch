@@ -6,8 +6,12 @@ import { getSession, patchSession, reserveCredits } from "@/server/store";
 import type { Session } from "@/server/story";
 
 export const maxDuration = 30;
-/** Starting threshold. Tune it with scripts/calibrate-clef.mjs, then set CLEF_PASS_THRESHOLD. */
-const PASS = Number(process.env.CLEF_PASS_THRESHOLD) || 0.6;
+/**
+ * Calibrated on 30 live drawings (AI-labelled): 0.3 agreed on 22, 0.6 on 19, with
+ * one bad drawing passed at both. Re-run scripts/calibrate-clef.mjs with your own
+ * labels, then set CLEF_PASS_THRESHOLD.
+ */
+const PASS = Number(process.env.CLEF_PASS_THRESHOLD) || 0.3;
 
 /** The browser's PNG is untrusted: its verdict only affects this session. */
 export function POST(req: Request) {

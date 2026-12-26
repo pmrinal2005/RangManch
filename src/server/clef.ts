@@ -9,11 +9,13 @@ const SPARES = ["turkey", "hand fan", "tree", "fish", "house", "toolbox", "kettl
 
 /** Exactly four look-alikes, none of them the target or a repeat: a repeat would split the target's probability. */
 export function lookAlikes(target: string, confusables: string[]): string[] {
-  const seen = new Set([target.trim().toLowerCase(), UNRECOGNISABLE]);
+  const name = target.trim().toLowerCase();
+  const seen = new Set([name, UNRECOGNISABLE]);
   const out: string[] = [];
   for (const word of [...confusables, ...SPARES]) {
     const k = word.trim().toLowerCase();
-    if (!k || seen.has(k)) continue;
+    // "toy kite" for "kite" is the same thing twice.
+    if (!k || seen.has(k) || ` ${k} `.includes(` ${name} `) || ` ${name} `.includes(` ${k} `)) continue;
     seen.add(k);
     out.push(word.trim());
     if (out.length === 4) break;

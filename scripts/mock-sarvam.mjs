@@ -78,7 +78,7 @@ async function formOf(req, body) {
 function decision(model, q, key, body) {
   if (q.type === "noul") {
     if (key === "breaks") return { noul: String(body.state.answerEn).includes("MOCK-VETO") ? 0.9 : 0.05 };
-    if (/Does B say the same thing/.test(q.instructions)) return { noul: / B: .*WRONG/.test(q.instructions) ? 0.1 : 0.95 };
+    if (/Is the translation correct/.test(q.instructions)) return { noul: / Translation: ".*WRONG/.test(q.instructions) ? 0.1 : 0.95 };
     return { noul: /INVENTED/.test(q.instructions) ? 0.1 : 0.95 };
   }
   const ids = Object.keys(q.criteria);

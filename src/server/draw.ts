@@ -64,7 +64,7 @@ export async function makeAsset(key: Key, storyId: string, assetId: string, repa
   const feedback = !repair
     ? ""
     : previous
-      ? `\n\nYour previous drawing was mistaken for "${mistaken ?? "unrecognisable"}". Previous JSON: ${JSON.stringify(previous).slice(0, 6000)}\nRedraw it so it clearly reads as: ${e.nameEn}.`
+      ? `\n\n${mistaken?.toLowerCase() === e.nameEn.trim().toLowerCase() ? "Your previous drawing was only just recognisable: make its most typical features bigger and clearer." : `Your previous drawing was mistaken for "${mistaken ?? "unrecognisable"}".`} Previous JSON: ${JSON.stringify(previous).slice(0, 6000)}\nRedraw it so it clearly reads as: ${e.nameEn}.`
       : "\n\nThe last attempt was rejected. Keep it simpler: at most 6 parts and 18 shapes.";
 
   await reserveCredits(key.own, 0.25);

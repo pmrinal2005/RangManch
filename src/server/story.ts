@@ -20,7 +20,7 @@ import { rigFor } from "./people";
 import { chatJson, decide, STORY_MODEL, translate, type Key } from "./sarvam";
 import { cacheGet, cachePut, hashOf, patchSession, QuotaExhausted, reserveCredits } from "./store";
 
-const PROMPT_VERSION = "story-v3";
+const PROMPT_VERSION = "story-v5";
 
 export const LANG_NAMES: Record<Lang, string> = {
   hi: "Hindi (Devanagari script)",
@@ -147,12 +147,20 @@ async function generate<T>(key: Key, name: string, schema: z.ZodType<T>, system:
   throw new Error(`${name}: ${problem}`);
 }
 
-function checkScene(s: Semantic, ids: Set<string>): string | null {
+const SCRIPTS: Record<Lang, RegExp> = {
+  hi: /[\u0900-\u097f]/, mr: /[\u0900-\u097f]/, bn: /[\u0980-\u09ff]/, pa: /[\u0a00-\u0a7f]/, gu: /[\u0a80-\u0aff]/, or: /[\u0b00-\u0b7f]/,
+  ta: /[\u0b80-\u0bff]/, te: /[\u0c00-\u0c7f]/, kn: /[\u0c80-\u0cff]/, ml: /[\u0d00-\u0d7f]/, en: /[a-z]/i,
+};
+/** Seen live: a Tamil story whose question and both buttons came back in English. */
+const wrongLanguage = (lang: Lang, strings: string[]) =>
+  strings.some((t) => !SCRIPTS[lang].test(t)) ? `everything people read or hear must be written in ${LANG_NAMES[lang]}` : null;
+
+function checkScene(s: Semantic, ids: Set<string>, lang: Lang): string | null {
   for (const a of s.actors) if (!ids.has(a.id)) return `unknown actor ${a.id}`;
   for (const l of s.lines) if (l.speakerId !== "narrator" && !ids.has(l.speakerId)) return `unknown speaker ${l.speakerId}`;
   if (!s.lines.length || s.lines.length > 3) return "each scene needs 1 to 3 lines";
   if (s.lines.some((l) => !l.text.trim() || l.text.length > 220)) return "a line is empty or too long";
-  return null;
+  return wrongLanguage(lang, s.lines.map((l) => l.text));
 }
 
 const base = (lang: Lang) => `You write very short storybook scenes for an animated stage. Audience: children, families and frontline workers. Warm, concrete, never frightening or graphic.
@@ -215,6 +223,11 @@ export function tidy(v: SpineData): void {
     const e = v.entities.find((x) => x.id === id);
     if (e?.hero && ++first > 2) e.hero = false;
   }
+  // "narrator" or a stray name as the asker: hand the question to someone on stage rather than plan again.
+  if (!v.entities.some((e) => e.id === v.question.speakerId)) {
+    const asker = v.entities.find((e) => e.hero && onStage.includes(e.id)) ?? v.entities[0];
+    if (asker) v.question.speakerId = asker.id;
+  }
 }
 
 export async function makeSpine(key: Key, session: Session): Promise<SpineData> {
@@ -223,13 +236,13 @@ export async function makeSpine(key: Key, session: Session): Promise<SpineData> 
   const system = `${base(lang)}
 
 TASK: plan the whole story, then write scene 1.
-- entities: every person, creature and object that will ever appear, including in both endings. At most 8. Later calls cannot add any.
+- entities: every person, creature and object that will ever appear, including in both endings. Whoever and whatever the idea names is in the list and keeps the role the idea gives it. At most 8. Later calls cannot add any.
 - kind: "human" for every person (child, parent, nurse, farmer, shopkeeper), "creature" for animals and imaginary beings, "object" for things. age is "child" for children.
 - nameEn: the common English noun for what it is (for example "peacock", "child", "bicycle"). nameLocal: the same name written in the story's language and script.
 - At most 3 with hero=true; 1 or 2 of the heroes appear in scene1. Backdrops are not entities.
-- id: short lowercase English word. descriptionEn: what it looks like, concrete and drawable. confusablesEn: exactly 4 other things a drawing of it could be mistaken for. size: small (hand-held), medium (person-sized), large (vehicle, tree, big animal).
+- id: short lowercase English word. descriptionEn: what it looks like, concrete and drawable. confusablesEn: exactly 4 clearly different things a drawing of it could be mistaken for; never a synonym, breed, kind or young of the same thing (for "dog" not "puppy"). size: small (hand-held), medium (person-sized), large (vehicle, tree, big animal).
 - beatsEn: exactly 3 one-sentence beats. Beat 3 ends in a clear dilemma.
-- question: a character (speakerId) asks the listener what to do after scene 3. text is the question and names the actual dilemma (never only "what should we do?"), reask a gentler second try. safeLabel and unsafeLabel are two short button answers (under 40 characters) of equal tone, neither hinting which is wise. ruleEn states what makes an answer safe.
+- question: a character (speakerId) asks the listener what to do after scene 3. text is the question and names the actual dilemma (never only "what should we do?"), reask a gentler second try. safeLabel and unsafeLabel are two short button answers (under 40 characters) to exactly the question in text: its two choices, in equal tone, neither hinting which is wise. ruleEn states what makes an answer safe.
 - endingsEn: what happens after a safe and after an unsafe answer. The unsafe ending is gentle: a mishap and a lesson, nobody is badly hurt.${
     rules.length
       ? `
@@ -253,7 +266,8 @@ SAFETY DRILL: use ONLY the facts in the rules below. Do not invent hazards, inju
     const first = v.scene1.actors.filter((a) => heroes.includes(a.id)).length;
     if (first < 1 || first > 2) return "scene1 needs 1 or 2 heroes";
     if (!ids.has(v.question.speakerId)) return "question.speakerId is not an entity";
-    return checkScene(v.scene1, ids);
+    const q = v.question;
+    return wrongLanguage(lang, [q.text, q.reask, q.safeLabel, q.unsafeLabel]) ?? checkScene(v.scene1, ids, lang);
   });
   // Backstop: a person tagged as a creature would be drawn by the model instead of the reviewed rig.
   // In an English story the model sometimes writes name tags in another script.
@@ -292,7 +306,7 @@ function groundSources(scenes: Semantic[], session: Session, from: number): void
   });
 }
 
-const DRILL_TASK = " This is a safety drill: use ONLY the facts in the rules. Do not invent hazards, injuries, numbers or procedures. Each scene names the rule it shows in sourcePath.";
+const DRILL_TASK = " This is a safety drill: use ONLY the facts in the rules. Do not invent hazards, injuries, numbers or procedures. Unless a rule states that consequence, nobody slips, falls, burns or gets hurt: in the unsafe ending someone simply stops them and they check the rule together. Each scene names the rule it shows in sourcePath.";
 
 /** Scenes written after the plan may not add to the cast: strangers leave, their lines go to the narrator. */
 function onlyCast(s: Semantic, ids: Set<string>): void {
@@ -322,11 +336,13 @@ export function middleScenes(key: Key, id: string, session: Session): Promise<Se
       key,
       "middle",
       Middle,
-      `${base(session.language)}\n\nTASK: write scenes 2 and 3 (exactly 2 scenes) following the frozen plan. Do not add entities. Scene 3 leads into the question but does not ask or answer it.${session.mode === "drill" ? DRILL_TASK : ""}`,
+      `${base(session.language)}\n\nTASK: write scenes 2 and 3 (exactly 2 scenes) following the frozen plan. Do not add entities. Each scene moves the story on: never repeat a line from an earlier scene. Scene 3 leads into the question but does not ask or answer it.${session.mode === "drill" ? DRILL_TASK : ""}`,
       [rulesBlock(session), frozen(spine)].filter(Boolean).join("\n\n"),
       (v) => {
+        // A scene too many is trimmed here rather than paid for again.
+        v.scenes = v.scenes.slice(0, 2);
         v.scenes.forEach((s) => onlyCast(s, ids));
-        return v.scenes.length !== 2 ? "exactly 2 scenes" : (v.scenes.map((s) => checkScene(s, ids)).find(Boolean) ?? null);
+        return v.scenes.length !== 2 ? "exactly 2 scenes" : (v.scenes.map((s) => checkScene(s, ids, session.language)).find(Boolean) ?? null);
       },
     );
     if (session.mode === "drill") {
@@ -350,8 +366,9 @@ export function endingScenes(key: Key, id: string, session: Session): Promise<En
       `${base(session.language)}\n\nTASK: write both endings following the frozen plan: "safe" is exactly 2 scenes, "unsafe" is exactly 2 scenes. Do not add entities. Do not contradict the question or ruleEn.${session.mode === "drill" ? DRILL_TASK : ""}`,
       [rulesBlock(session), frozen(spine)].filter(Boolean).join("\n\n"),
       (v) => {
+        [v.safe, v.unsafe] = [v.safe.slice(0, 2), v.unsafe.slice(0, 2)];
         [...v.safe, ...v.unsafe].forEach((s) => onlyCast(s, ids));
-        return v.safe.length !== 2 || v.unsafe.length !== 2 ? "2 scenes per ending" : ([...v.safe, ...v.unsafe].map((s) => checkScene(s, ids)).find(Boolean) ?? null);
+        return v.safe.length !== 2 || v.unsafe.length !== 2 ? "2 scenes per ending" : ([...v.safe, ...v.unsafe].map((s) => checkScene(s, ids, session.language)).find(Boolean) ?? null);
       },
     );
     if (session.mode === "drill") {
@@ -366,6 +383,14 @@ export function endingScenes(key: Key, id: string, session: Session): Promise<En
   });
 }
 
+/** Measured against live Prism: a bare "is this line free of..." question rejected the page's own stated consequence. */
+const groundedQuestion = (line: string) =>
+  `A storybook line is acceptable if it is a greeting, a feeling, a question, or repeats what the rules or their stated consequences say. It is not acceptable if it adds a new hazard, injury, number or safety procedure that they never mention. Is this line acceptable? Line: "${line}"`;
+
+/** The question has to offer a wrong choice, which the line check above reads as a new procedure. */
+const groundedQuiz = (line: string) =>
+  `This is a quiz question for a safety lesson. It may offer a right choice and a wrong choice that breaks a rule. Is it only about things these rules mention, without bringing in a new hazard, substance, injury, number or equipment? Question: "${line}"`;
+
 /** Drill: Prism compares each line with the extracted words; unsupported lines become the rule itself. */
 export async function checkAgainstSource(key: Key, session: Session, data: Semantic[] | EndingsData): Promise<void> {
   const rules = session.extraction?.rules ?? [];
@@ -378,7 +403,7 @@ export async function checkAgainstSource(key: Key, session: Session, data: Seman
     "sarvam-prism",
     { rules_verbatim: rules.map((r) => ({ id: r.id, text: r.text, consequence: session.consequences?.[r.id] ?? "" })) },
     Object.fromEntries(
-      lines.map((l, i) => [`l${i}`, { type: "noul" as const, instructions: `Is this line free of any hazard, injury, number or procedure that the rules do not state? Stories and greetings are fine. Line: ${l.line.text}` }]),
+      lines.map((l, i) => [`l${i}`, { type: "noul" as const, instructions: groundedQuestion(l.line.text) }]),
     ),
   );
   lines.forEach(({ line, scene }, i) => {
@@ -387,6 +412,8 @@ export async function checkAgainstSource(key: Key, session: Session, data: Seman
     line.text = rule.text.slice(0, 220);
     line.speakerId = "narrator";
   });
+  // Two replaced lines in one scene would read the same rule twice.
+  for (const s of scenes) s.lines = s.lines.filter((l, i) => s.lines.findIndex((o) => o.text === l.text) === i);
 }
 
 const ASK_LINE: Record<Lang, string> = {
@@ -413,14 +440,16 @@ export async function checkPlanAgainstSource(key: Key, session: Session, spine: 
     key,
     "sarvam-prism",
     { rules_verbatim: rules.map((r) => ({ id: r.id, text: r.text, consequence: session.consequences?.[r.id] ?? "" })) },
-    Object.fromEntries(
-      Object.entries(parts).map(([k, line]) => [k, { type: "noul" as const, instructions: `Is this line free of any hazard, injury, number or procedure that the rules do not state? Questions and greetings are fine. Line: ${line}` }]),
-    ),
+    Object.fromEntries([
+      ...Object.entries(parts).map(([k, line]) => [k, { type: "noul" as const, instructions: groundedQuestion(line) }]),
+      ["quiz", { type: "noul" as const, instructions: groundedQuiz(parts.text) }],
+    ]),
   );
   const unsupported = (k: keyof typeof parts) => (answers[k]?.noul ?? 0) < 0.5;
   if (unsupported("title")) spine.title = session.title;
   if (unsupported("brief")) spine.brief = askedRule(session, spine.question.sourcePath)!.text.slice(0, 240);
-  if (unsupported("text")) spine.question.text = ASK_LINE[session.language];
+  // Either reading of the question is enough: both reject invented hazards, each alone also rejects some good questions.
+  if (unsupported("text") && (answers.quiz?.noul ?? 0) < 0.5) spine.question.text = ASK_LINE[session.language];
   if (unsupported("reask")) spine.question.reask = ASK_LINE[session.language];
 }
 
@@ -461,9 +490,9 @@ async function unfaithful(key: Key, pairs: [k: string, source: string, out: stri
     const answers = await decide(
       key,
       "sarvam-prism",
-      "Checking translations of short storybook lines.",
+      "Each question gives a source line and its translation into another language.",
       Object.fromEntries(
-        pairs.map(([, source, out], i) => [`t${i}`, { type: "noul" as const, instructions: `Does B say the same thing as A, with the same characters, objects and actions? A: ${source} B: ${out}` }]),
+        pairs.map(([, source, out], i) => [`t${i}`, { type: "noul" as const, instructions: `Is the translation correct? Natural rewording is fine; say no only if the meaning, a character, an object, an action or a negation changed. Source: "${source}" Translation: "${out}"` }]),
       ),
     );
     return new Set(pairs.filter((_, i) => (answers[`t${i}`]?.noul ?? 1) < 0.5).map(([k]) => k));
@@ -491,9 +520,9 @@ export async function stringsIn(key: Key, id: string, session: Session, lang: La
     else todo.push(k);
   }
 
-  for (let i = 0; i < todo.length; i += 4) {
+  for (let i = 0; i < todo.length; i += 8) {
     await Promise.all(
-      todo.slice(i, i + 4).map(async (k) => {
+      todo.slice(i, i + 8).map(async (k) => {
         const input = source[k];
         const hash = hashOf("sarvam-translate:v1", "t2", [session.language, lang], input);
         const hit = await cacheGet<string>(hash);

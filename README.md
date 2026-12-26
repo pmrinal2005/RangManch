@@ -89,9 +89,8 @@ drills are never saved.
 
 ## Sample voices and fonts
 
-**The showcase voice files are not in this repository.** `public/audio` was never
-committed, so showcases play with captions until you record them once and commit
-the folder:
+The showcase voice files are in `public/audio` (260 lines: hi en ta bn mr).
+Commit that folder so deployed showcases have sound. To check or re-record:
 
 ```
 node scripts/record-showcases.mjs --check   # lists missing files (free)
@@ -130,4 +129,5 @@ on a phone-sized screen (needs Playwright; see the top of the file).
 | `node scripts/smoke-languages.mjs --yes` | about 2 cr | Story, voice and translation per language |
 | `IDEAS=scripts/gate30.json node scripts/e2e-ui.mjs <url> --yes` | about 150 cr | Phase 3 gate: 30 unseen prompts (start the server with `DAILY_CREDIT_CAP=200`) |
 
-Status of every checklist item: `docs/PHASE_2_3_REPORT.md`.
+Results against the real API: `docs/LIVE_VERIFICATION.md`.
+Earlier stand-in status per checklist item: `docs/PHASE_2_3_REPORT.md`.

@@ -1,12 +1,6 @@
 # Phase 2 and Phase 3 report
 
-No Sarvam key was available while this work was done. **No live Sarvam call was
-made and 0 credits were spent.** "Stand-in" below means a production build with
-real Postgres and a local imitation of the Sarvam API
-(`scripts/verify-pipeline.mjs`): it proves what the app sends and how it treats
-replies, not how good the models are.
-
-Status words: **Verified** (run here), **Built, not run live**, **Not done**.
+**Superseded where it disagrees with `docs/LIVE_VERIFICATION.md`**, which records the later run against the real Sarvam API. The tables below are the earlier stand-in results.
 
 ## Phase 2
 

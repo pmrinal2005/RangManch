@@ -218,6 +218,8 @@ export const BriefResponse = z.discriminatedUnion("status", [
   }),
   z.object({ status: z.literal("unsuitable") }),
   z.object({ status: z.literal("unheard") }),
+  /** No Sarvam key on the server or from the visitor: nothing can be written. */
+  z.object({ status: z.literal("nokey") }),
 ]);
 export const SpineResponse = z.object({ story: StorySchema });
 export const ScenesResponse = z.object({ scenes: z.array(SceneSchema).min(1) });

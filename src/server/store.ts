@@ -1,9 +1,12 @@
 /**
  * Sessions, response cache and daily quota. Postgres (Supabase works: use its
- * connection string as DATABASE_URL) through Drizzle. Without DATABASE_URL it
- * falls back to memory, which is only good for a single local process.
+ * connection string as DATABASE_URL) through Drizzle. Without a usable database
+ * the cache and quota fall back to memory, and the story session travels with
+ * the browser as an encrypted blob, so any server instance can continue it.
  */
-import { createHash, randomUUID } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from "node:crypto";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { sql } from "drizzle-orm";
 
 export const DAILY_STORIES = 3;
@@ -24,22 +27,93 @@ const DDL = [
   `alter table rm_usage enable row level security`,
 ];
 
+/** After a failed connection, wait this long before trying the database again. */
+const RETRY_DB_MS = 30_000;
+let failedAt = 0;
+
 /** Creates the tables on first use, so a fresh Supabase project needs no manual step. */
 function database(): Promise<Db | null> {
-  if (!process.env.DATABASE_URL) return Promise.resolve(null);
+  if (!process.env.DATABASE_URL || (failedAt && Date.now() - failedAt < RETRY_DB_MS)) return Promise.resolve(null);
   ready ??= (async () => {
     const { db } = await import("@/db");
     for (const q of DDL) await db.execute(sql.raw(q));
+    failedAt = 0;
     return db;
   })().catch((e) => {
+    // A wrong or paused database must not stop stories being made.
+    console.warn("[rangmanch] database unavailable, carrying sessions in the browser:", e instanceof Error ? e.message : e);
     ready = null;
-    throw e;
+    failedAt = Date.now();
+    return null;
   });
   return ready;
 }
 
+export const hasDatabase = async () => Boolean(await database());
+
+/* ---------- sessions carried by the browser (no database) ---------- */
+
+/** storyId -> session field -> sealed value. */
+export type Sealed = Record<string, Record<string, string>>;
+interface Carry {
+  secret: Buffer;
+  incoming: Sealed;
+  outgoing: Sealed;
+}
+const carried = new AsyncLocalStorage<Carry>();
+
+// The id and field are authenticated, so a blob cannot be moved to another story or field.
+function seal(secret: Buffer, id: string, field: string, value: unknown): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", secret, iv);
+  cipher.setAAD(Buffer.from(`${id}|${field}`));
+  const data = Buffer.concat([cipher.update(gzipSync(JSON.stringify(value))), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), data]).toString("base64");
+}
+
+function unseal(secret: Buffer, id: string, field: string, blob: string): unknown {
+  try {
+    const raw = Buffer.from(blob, "base64");
+    const decipher = createDecipheriv("aes-256-gcm", secret, raw.subarray(0, 12));
+    decipher.setAAD(Buffer.from(`${id}|${field}`));
+    decipher.setAuthTag(raw.subarray(12, 28));
+    return JSON.parse(gunzipSync(Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]), { maxOutputLength: 2_000_000 }).toString());
+  } catch {
+    return undefined; // tampered with, or sealed under another key
+  }
+}
+
+/** Runs one request with the sessions it brought, and returns what changed. */
+export async function carrying<T>(secret: string, incoming: Sealed, job: () => Promise<T>): Promise<{ value: T; outgoing: Sealed }> {
+  const carry: Carry = { secret: createHash("sha256").update(`rm-session|${secret}`).digest(), incoming, outgoing: {} };
+  const value = await carried.run(carry, job);
+  return { value, outgoing: carry.outgoing };
+}
+
+function writeCarried(id: string, data: object): void {
+  const carry = carried.getStore();
+  if (!carry) return;
+  for (const [field, value] of Object.entries(data)) {
+    if (value === undefined) continue;
+    const blob = seal(carry.secret, id, field, value);
+    (carry.outgoing[id] ??= {})[field] = blob;
+    (carry.incoming[id] ??= {})[field] = blob;
+  }
+}
+
+function readCarried(id: string): Record<string, unknown> | null {
+  const carry = carried.getStore();
+  const fields = carry?.incoming[id];
+  if (!carry || !fields) return null;
+  const out: Record<string, unknown> = {};
+  for (const [field, blob] of Object.entries(fields)) {
+    const value = unseal(carry.secret, id, field, blob);
+    if (value !== undefined) out[field] = value;
+  }
+  return "mode" in out ? out : null;
+}
+
 const mem = {
-  sessions: new Map<string, Record<string, unknown>>(),
   cache: new Map<string, unknown>(),
   usage: new Map<string, number>(),
 };
@@ -50,13 +124,13 @@ export const newStoryId = () => `rm-${randomUUID().slice(0, 18)}`;
 
 export async function createSession(id: string, data: object): Promise<void> {
   const db = await database();
-  if (!db) return void mem.sessions.set(id, structuredClone(data) as Record<string, unknown>);
+  if (!db) return writeCarried(id, data);
   await db.execute(sql`insert into rm_sessions (id, data) values (${id}, ${JSON.stringify(data)}::jsonb) on conflict (id) do update set data = excluded.data`);
 }
 
 export async function getSession<T>(id: string): Promise<T | null> {
   const db = await database();
-  if (!db) return (structuredClone(mem.sessions.get(id)) as T) ?? null;
+  if (!db) return readCarried(id) as T | null;
   const res = await db.execute(sql`select data from rm_sessions where id = ${id}`);
   return (res.rows[0]?.data as T) ?? null;
 }
@@ -64,7 +138,7 @@ export async function getSession<T>(id: string): Promise<T | null> {
 /** Merges top-level keys, so parallel requests do not overwrite each other. */
 export async function patchSession(id: string, patch: object): Promise<void> {
   const db = await database();
-  if (!db) return void mem.sessions.set(id, { ...mem.sessions.get(id), ...structuredClone(patch) });
+  if (!db) return writeCarried(id, patch);
   await db.execute(sql`update rm_sessions set data = data || ${JSON.stringify(patch)}::jsonb where id = ${id}`);
 }
 

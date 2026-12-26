@@ -1,0 +1,282 @@
+[
+ {
+  "name": "parrot",
+  "broken": false,
+  "human": true,
+  "pTarget": 0.9478451598636319,
+  "top": "parrot"
+ },
+ {
+  "name": "fire extinguisher",
+  "broken": true,
+  "human": false,
+  "pTarget": 0.014269651933492456,
+  "top": "unrecognisable"
+ },
+ {
+  "name": "boat",
+  "broken": false,
+  "human": true,
+  "pTarget": 0.9757440041388669,
+  "top": "boat"
+ },
+ {
+  "name": "fire extinguisher",
+  "broken": false,
+  "human": true,
+  "pTarget": 0.8926221958463285,
+  "top": "fire extinguisher"
+ },
+ {
+  "name": "clay pot",
+  "broken": false,
+  "human": true,
+  "pTarget": 0.6004273470106539,
+  "top": "clay pot"
+ },
+ {
+  "name": "train engine",
+  "broken": true,
+  "human": false,
+  "pTarget": 0.04590478582359902,
+  "top": "unrecognisable"
+ },
+ {
+  "name": "dragon",
+  "broken": false,
+  "human": true,
+  "pTarget": 0.8098647785055542,
+  "top": "dragon"
+ },
+ {
+  "name": "kite",
+  "broken": true,
+  "human": false,
+  "pTarget": 0.015207735573985645,
+  "top": "unrecognisable"
+ },
+ {
+  "name": "tractor",
+  "broken": false,
+  "human": true,
+  "pTarget": 0.8133321898703654,
+  "top": "tractor"
+ },
+ {
+  "name": "elephant",
+  "broken": false,
+  "human": true,
+  "pTarget": 0.20209117411246408,
+  "top": "cow"
+ },
+ {
+  "name": "school building",
+  "broken": false,
+  "human": true,
+  "pTarget": 0.2951561283204108,
+  "top": "house"
+ },
+ {
+  "name": "pressure cooker",
+  "broken": false,
+  "human": true,
+  "pTarget": 0.19720186730916742,
+  "top": "bucket"
+ },
+ {
+  "name": "hand pump",
+  "broken": true,
+  "human": false,
+  "pTarget": 0.036901620472379146,
+  "top": "unrecognisable"
+ },
+ {
+  "name": "monkey",
+  "broken": false,
+  "human": true,
+  "pTarget": 0.953055782544555,
+  "top": "monkey"
+ },
+ {
+  "name": "sewing machine",
+  "broken": false,
+  "human": true,
+  "pTarget": 0.9296067419897539,
+  "top": "sewing machine"
+ },
+ {
+  "name": "kite",
+  "broken": false,
+  "human": true,
+  "pTarget": 0.9669941355769172,
+  "top": "kite"
+ },
+ {
+  "name": "ladder",
+  "broken": true,
+  "human": false,
+  "pTarget": 0.06505528790206203,
+  "top": "unrecognisable"
+ },
+ {
+  "name": "frog",
+  "broken": false,
+  "human": true,
+  "pTarget": 0.84399251292593,
+  "top": "frog"
+ },
+ {
+  "name": "banyan tree",
+  "broken": true,
+  "human": false,
+  "pTarget": 0.0405398319826916,
+  "top": "hand fan"
+ },
+ {
+  "name": "hand pump",
+  "broken": false,
+  "human": true,
+  "pTarget": 0.7947853057309016,
+  "top": "hand pump"
+ },
+ {
+  "name": "buffalo",
+  "broken": false,
+  "human": false,
+  "pTarget": 0.0562276424453124,
+  "top": "elephant"
+ },
+ {
+  "name": "lantern",
+  "broken": false,
+  "human": true,
+  "pTarget": 0.7302785290606253,
+  "top": "lantern"
+ },
+ {
+  "name": "banyan tree",
+  "broken": false,
+  "human": true,
+  "pTarget": 0.4837507467876218,
+  "top": "banyan tree"
+ },
+ {
+  "name": "peacock",
+  "broken": false,
+  "human": true,
+  "pTarget": 0.9073385625189578,
+  "top": "peacock"
+ },
+ {
+  "name": "electric fan",
+  "broken": false,
+  "human": true,
+  "pTarget": 0.8737182954560618,
+  "top": "electric fan"
+ },
+ {
+  "name": "crow",
+  "broken": false,
+  "human": true,
+  "pTarget": 0.7529428949952379,
+  "top": "crow"
+ },
+ {
+  "name": "monkey",
+  "broken": true,
+  "human": false,
+  "pTarget": 0.023454644223219235,
+  "top": "unrecognisable"
+ },
+ {
+  "name": "bucket",
+  "broken": false,
+  "human": true,
+  "pTarget": 0.2900574204085366,
+  "top": "drum"
+ },
+ {
+  "name": "cat",
+  "broken": true,
+  "human": false,
+  "pTarget": 0.025680417205219633,
+  "top": "unrecognisable"
+ },
+ {
+  "name": "bicycle",
+  "broken": false,
+  "human": true,
+  "pTarget": 0.9777546114787774,
+  "top": "bicycle"
+ },
+ {
+  "name": "ladder",
+  "broken": false,
+  "human": true,
+  "pTarget": 0.9734833922238116,
+  "top": "ladder"
+ },
+ {
+  "name": "auto-rickshaw",
+  "broken": false,
+  "human": false,
+  "pTarget": 0.10993589106271168,
+  "top": "car"
+ },
+ {
+  "name": "dragon",
+  "broken": true,
+  "human": false,
+  "pTarget": 0.01040532041445003,
+  "top": "unrecognisable"
+ },
+ {
+  "name": "umbrella",
+  "broken": false,
+  "human": true,
+  "pTarget": 0.9715188305626561,
+  "top": "umbrella"
+ },
+ {
+  "name": "mango",
+  "broken": false,
+  "human": false,
+  "pTarget": 0.8838268020449852,
+  "top": "mango"
+ },
+ {
+  "name": "train engine",
+  "broken": false,
+  "human": true,
+  "pTarget": 0.8383497365634179,
+  "top": "train engine"
+ },
+ {
+  "name": "stethoscope",
+  "broken": false,
+  "human": true,
+  "pTarget": 0.3615671776695947,
+  "top": "stethoscope"
+ },
+ {
+  "name": "peacock",
+  "broken": true,
+  "human": false,
+  "pTarget": 0.02310562771496842,
+  "top": "hand fan"
+ },
+ {
+  "name": "sitar",
+  "broken": false,
+  "human": false,
+  "pTarget": 0.8803893315652381,
+  "top": "sitar"
+ },
+ {
+  "name": "cat",
+  "broken": false,
+  "human": true,
+  "pTarget": 0.966363760567257,
+  "top": "cat"
+ }
+]

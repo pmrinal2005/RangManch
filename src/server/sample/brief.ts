@@ -20,10 +20,12 @@ export async function POST(req: Request) {
   const hasAudio = audio instanceof Blob && audio.size > 0;
   if (!text && !hasAudio) return reject(422, "text");
   if (hasAudio && audio.size > MAX_AUDIO) return reject(422, "audio");
-  await sleep(650);
-
   type Body = z.input<typeof BriefResponse>;
   if (sims.has("unsuitable") || UNSUITABLE.test(text)) return Response.json({ status: "unsuitable" } satisfies Body);
+  // No key: say so. A sample must never pass itself off as the visitor's story.
+  // Rehearsals (?sim=) still play one.
+  if (!fixture && !sims.size) return Response.json({ status: "nokey" } satisfies Body);
+  await sleep(650);
   if (!fixture && (await readRemaining()) <= 0) return reject(402);
 
   // Audio cannot be understood here. The client is told a sample stands in.

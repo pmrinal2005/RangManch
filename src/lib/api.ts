@@ -48,6 +48,29 @@ export function within<T>(job: Promise<T>, ms: number, otherwise: T): Promise<T>
   return Promise.race([job, limit]).finally(() => clearTimeout(id));
 }
 
+/**
+ * Servers without a database hand each story's state back, encrypted, for the
+ * browser to return with the next request. Held in memory only.
+ */
+const sessions = new Map<string, Record<string, string>>();
+
+function attachSession(body: Record<string, unknown> | FormData): void {
+  const id = body instanceof FormData ? body.get("storyId") : body.storyId;
+  const held = typeof id === "string" ? sessions.get(id) : undefined;
+  if (!held) return;
+  const sealed = { [id as string]: held };
+  if (body instanceof FormData) body.set("sealed", JSON.stringify(sealed));
+  else body.sealed = sealed;
+}
+
+function keepSession(json: unknown): void {
+  const sealed = (json as { sealed?: Record<string, Record<string, string>> } | null)?.sealed;
+  if (!sealed) return;
+  for (const [id, fields] of Object.entries(sealed)) sessions.set(id, { ...sessions.get(id), ...fields });
+  // Only the latest few stories are ever continued.
+  for (const id of [...sessions.keys()].slice(0, -5)) sessions.delete(id);
+}
+
 let rehearsal = "";
 /** ?fixture= and ?sim= (see README). Kept for the visit, because page changes drop the query. */
 function devQuery(): string {
@@ -80,6 +103,7 @@ export async function call<T extends z.ZodType>(
     let text: string;
     try {
       const isForm = body instanceof FormData;
+      attachSession(body);
       const payload = isForm ? body : JSON.stringify(smaller ? { ...body, smaller: true } : body);
       if (isForm && smaller) body.set("smaller", "true");
       res = await fetch(`/api/${path}${devQuery()}`, {
@@ -134,6 +158,7 @@ export async function call<T extends z.ZodType>(
     } catch {
       throw new ApiError("bad-response", path, "not JSON");
     }
+    keepSession(json);
     const parsed = schema.safeParse(json);
     if (!parsed.success) {
       const where = parsed.error.issues[0]?.path.join(".") ?? "";

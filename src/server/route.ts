@@ -4,7 +4,7 @@
  */
 import { isFixtureId } from "@/fixtures/stories";
 import { keyFrom, SarvamError, type Key } from "./sarvam";
-import { QuotaExhausted } from "./store";
+import { carrying, hasDatabase, QuotaExhausted, type Sealed } from "./store";
 
 export class Invalid extends Error {
   constructor(public field: string) {
@@ -25,26 +25,47 @@ export function failure(e: unknown): Response {
   return Response.json({ error: "unavailable" }, { status: 503 });
 }
 
-async function storyIdOf(req: Request): Promise<unknown> {
+/** The story being continued, and the sealed session the browser holds for it. */
+async function peek(req: Request): Promise<{ storyId: unknown; sealed: Sealed }> {
   try {
     const copy = req.clone();
-    if (copy.headers.get("content-type")?.includes("json")) return ((await copy.json()) as { storyId?: unknown }).storyId;
-    return (await copy.formData()).get("storyId");
+    let storyId: unknown;
+    let sealed: unknown;
+    if (copy.headers.get("content-type")?.includes("json")) {
+      ({ storyId, sealed } = (await copy.json()) as { storyId?: unknown; sealed?: unknown });
+    } else {
+      const form = await copy.formData();
+      storyId = form.get("storyId");
+      const raw = form.get("sealed");
+      sealed = typeof raw === "string" ? JSON.parse(raw) : undefined;
+    }
+    return { storyId, sealed: sealed && typeof sealed === "object" ? (sealed as Sealed) : {} };
   } catch {
-    return null;
+    return { storyId: null, sealed: {} };
   }
 }
 
 export async function route(req: Request, sample: (req: Request) => Promise<Response>, live: (req: Request, key: Key) => Promise<Response>): Promise<Response> {
-  // On Vercel, memory is not shared between instances: without a database a story
-  // would be lost mid-way and the daily caps would not hold. Play samples instead.
-  const noStore = Boolean(process.env.VERCEL) && !process.env.DATABASE_URL;
-  if (noStore && keyFrom(req)) console.warn("[rangmanch] DATABASE_URL is not set, so live stories are off.");
-  const key = noStore ? null : keyFrom(req);
+  // Samples are only for visitors with no key at all, and for ?fixture=/?sim= rehearsals.
+  // A missing database never turns a typed story into a sample.
+  const key = keyFrom(req);
   const q = new URL(req.url).searchParams;
-  if (!key || q.has("fixture") || q.has("sim") || isFixtureId(await storyIdOf(req))) return sample(req);
+  if (!key || q.has("fixture") || q.has("sim")) return sample(req);
+  const { storyId, sealed } = await peek(req);
+  if (isFixtureId(storyId)) return sample(req);
+  const run = async () => {
+    try {
+      return await live(req, key);
+    } catch (e) {
+      return failure(e);
+    }
+  };
   try {
-    return await live(req, key);
+    if (await hasDatabase()) return await run();
+    const secret = process.env.SESSION_SECRET || process.env.SARVAM_API_KEY || key.value;
+    const { value: res, outgoing } = await carrying(secret, sealed, run);
+    if (!res.ok || !Object.keys(outgoing).length) return res;
+    return Response.json({ ...((await res.json()) as object), sealed: outgoing }, { status: res.status });
   } catch (e) {
     return failure(e);
   }

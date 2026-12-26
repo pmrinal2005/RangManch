@@ -1,6 +1,6 @@
 "use client";
 import { Eye, EyeOff, KeyRound } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { engine } from "@/lib/state/engine";
 import { useHasApiKey } from "@/lib/hooks/useHasApiKey";
 import { getApiKey, setApiKey } from "@/lib/storage/apiKey";
@@ -26,6 +26,18 @@ export function KeyPill() {
       setNote(null);
     }
   };
+
+  // A typed or spoken idea with no key anywhere opens this dialog.
+  useEffect(() => {
+    const ask = () => {
+      setValue(getApiKey());
+      setShow(false);
+      setNote({ tone: "bad", text: "Add your Sarvam key to make your own story." });
+      setOpen(true);
+    };
+    window.addEventListener("rm:need-key", ask);
+    return () => window.removeEventListener("rm:need-key", ask);
+  }, []);
 
   const save = async () => {
     const key = value.trim();

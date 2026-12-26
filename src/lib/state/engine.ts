@@ -382,6 +382,11 @@ export class StoryEngine {
         this.sendHome(S.toast.unsuitable);
         return;
       }
+      if (brief.status === "nokey") {
+        this.sendHome(S.composer.noKey);
+        window.dispatchEvent(new Event("rm:need-key"));
+        return;
+      }
       if (brief.status === "unheard") {
         this.sendHome(S.composer.empty);
         return;

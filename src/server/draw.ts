@@ -21,7 +21,7 @@ const EQUIPMENT: [RegExp, string][] = [
   [/goggle|eye protection/i, "goggles"],
   [/absorbent|spill kit/i, "kit"],
 ];
-const SAFETY_GEAR = /helmet|hard ?hat|mask|respirator|harness|lanyard|extinguisher|fire ?blanket|glove|goggle|\bboots?\b|ear ?(plug|muff)|shield|\bvest\b|apron|first.?aid|eye ?wash|life ?jacket|safety/i;
+const SAFETY_GEAR = /helmet|hard ?hat|mask|respirator|harness|lanyard|extinguisher|fire ?blanket|glove|goggle|\bboots?\b|ear ?(plug|muff)|shield|\bvest\b|apron|first.?aid|eye ?wash|life ?jacket|gauntlet|(protective|safety) ?(glasses|eye ?wear)|eye ?wear|hearing|ear ?defender|haz ?mat|chemical suit|breathing apparatus|hi.?vis|safety/i;
 
 const reviewedCopy = (libraryId: string, id: string): Asset => ({ ...FIXTURE_ASSETS[libraryId], id, reviewed: true });
 const libraryMatch = (e: PlannedEntity) => Object.keys(FIXTURE_ASSETS).find((k) => new RegExp(`\\b${k}\\b`, "i").test(e.nameEn));

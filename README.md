@@ -3,8 +3,10 @@
 Speak any story, watch it get drawn, voiced and animated. A character asks a
 question, and your spoken answer changes the ending.
 
-The routes in `src/app/api` are live Sarvam pipelines. With no key at all they
-fall back to four prepared sample stories, and the interface says so.
+The routes in `src/app/api` are live Sarvam pipelines. A typed or spoken idea always
+becomes a new story: with no key anywhere the app asks for one and keeps your
+text. Prepared sample stories are only used by showcases and `?fixture=`/`?sim=`
+rehearsals.
 
 **Keys:** set `SARVAM_API_KEY` on the server, or press the **Add Sarvam key**
 pill at the top of the home page. A visitor's key stays in their browser, is
@@ -33,8 +35,9 @@ npm run dev
 | Variable | Use |
 |---|---|
 | `SARVAM_API_KEY` | Live stories for everyone (3 per IP per day, 60 credits per day) |
-| `DATABASE_URL` | Postgres for sessions, cache and quota. For Supabase use the **transaction pooler** string. Tables are created on first use. Without it, memory is used, which does not work on Vercel |
-| `DRAW_MODEL` | Default `deepseekv4.1-flash-1214`, the bake-off winner (8 of 10) |
+| `DATABASE_URL` | Recommended. Postgres for sessions, cache and quota (Supabase **transaction pooler** string; tables are created on first use). Without it, or while it is unreachable, the story session travels encrypted with the browser and stories still work, but the daily caps are only per server instance |
+| `SESSION_SECRET` | Optional. Encrypts that browser-held session; defaults to a value derived from the Sarvam key |
+| `DRAW_MODEL` | Default `deepseekv4.1-flash-1214`, the bake-off pick (reported 8 of 10, AI-scored; raw results are not in the repo, so re-run and score it blind before relying on it) |
 | `DRAW_MODE` | `library` if the bake-off gate fails |
 | `STORY_MODEL` | Default `sarvam-105b-conversations` |
 | `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_FEEDBACK_URL` | Optional |
@@ -106,11 +109,15 @@ and are under the SIL Open Font License.
 ## Deploying to Vercel
 
 1. Import the repository; `vercel.json` sets the framework, headers and region.
-2. Add **both** `DATABASE_URL` (Supabase **transaction pooler** string) and
-   `SARVAM_API_KEY`, then redeploy. Without `DATABASE_URL` the deployment only
-   plays sample stories, even if a key is set.
-3. Check `/api/health` returns `{"ok":true}` and `POST /api/status` with `{}`
-   returns `"sample":false`.
+2. Add `SARVAM_API_KEY` (server-only) and, strongly recommended, `DATABASE_URL`
+   (Supabase **transaction pooler** string), then redeploy with `public/audio`.
+   Without a database stories still work, but the 60-credit daily cap is not
+   shared between instances, so anyone can spend more of your credits.
+3. Check `/api/health` shows `"serverKey":true` and `"database":"up"`, and
+   `POST /api/status` with `{}` returns `"sample":false`.
+
+There is no service worker: showcases keep playing offline in a tab that is
+already open, but a reload without a network does not work.
 
 ## Browser test
 
@@ -123,6 +130,9 @@ on a phone-sized screen (needs Playwright; see the top of the file).
 |---|---|---|
 | `npm run build && node scripts/verify-pipeline.mjs` | no | Request shapes, branching, trust boundaries, drill grounding, language cache, quota. Sarvam is a local stand-in, Postgres is real |
 | `node scripts/verify-ui.mjs <url>` | no | Showcases offline: both endings, eleven languages, no API calls |
+| `npm run build && node scripts/verify-stateless.mjs` | no | Typed stories are new and complete across two instances with no database |
+| `npm run build && node scripts/verify-late-repair.mjs` | no | A late drawing repair waits for the next scene (needs Playwright) |
+| `node scripts/render-audit-sheets.mjs` | no | Contact sheets for human review in `docs/live` (needs Playwright) |
 | `node scripts/check-wrapping.mjs` | no | Canvas captions in eleven scripts |
 | `node scripts/test-answers.mjs --yes` | about 0.5 cr | Phase 2 gate: 34 of 40, no unsafe scored safe |
 | `node scripts/calibrate-clef.mjs draw\|label\|score` | about 10 cr | Clef threshold on 30 hand labels |

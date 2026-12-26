@@ -7,9 +7,10 @@ import type { Session } from "@/server/story";
 
 export const maxDuration = 30;
 /**
- * Calibrated on 30 live drawings (AI-labelled): 0.3 agreed on 22, 0.6 on 19, with
- * one bad drawing passed at both. Re-run scripts/calibrate-clef.mjs with your own
- * labels, then set CLEF_PASS_THRESHOLD.
+ * PROVISIONAL. 0.3 is a compromise from AI-labelled drawings with only two true
+ * negatives, so it is not validated (docs/live/threshold-sensitivity.json).
+ * Re-derive with blind labels and at least 10 broken drawings:
+ * scripts/calibrate-clef.mjs label --blind, then score.
  */
 const PASS = Number(process.env.CLEF_PASS_THRESHOLD) || 0.3;
 

@@ -16,11 +16,12 @@ import {
   type Verdict,
 } from "@/lib/contracts";
 import { ACTIONS, compilePlacements, RELATIONS, type Body } from "@/lib/story/compile";
+import { cleanConfusables } from "./clef";
 import { rigFor } from "./people";
 import { chatJson, decide, STORY_MODEL, translate, type Key } from "./sarvam";
 import { cacheGet, cachePut, hashOf, patchSession, QuotaExhausted, reserveCredits } from "./store";
 
-const PROMPT_VERSION = "story-v5";
+const PROMPT_VERSION = "story-v6";
 
 export const LANG_NAMES: Record<Lang, string> = {
   hi: "Hindi (Devanagari script)",
@@ -193,8 +194,9 @@ export function tidy(v: SpineData): void {
   const rename = (id: string) => names.get(id) ?? id;
   // Too few look-alikes only weakens the blind test, so fill in plain ones.
   for (const e of v.entities) {
-    const spare = ["tree", "house", "toolbox", "turkey"].filter((w) => !e.confusablesEn?.includes(w));
-    e.confusablesEn = [...(e.confusablesEn ?? []), ...spare].slice(0, 4);
+    const listed = cleanConfusables(e.nameEn ?? "", e.confusablesEn ?? []);
+    const spare = cleanConfusables(e.nameEn ?? "", ["tree", "house", "toolbox", "chair", "fish", "kettle"]).filter((w) => !listed.includes(w));
+    e.confusablesEn = [...listed, ...spare].slice(0, 4);
   }
   for (const e of v.entities) e.id = rename(e.id);
   for (const a of v.scene1.actors) a.id = rename(a.id);
@@ -210,6 +212,8 @@ export function tidy(v: SpineData): void {
     const keep = new Set([...heroes].sort((a, b) => Number(onStage.includes(b.id)) - Number(onStage.includes(a.id))).slice(0, 3).map((e) => e.id));
     for (const e of v.entities) e.hero = keep.has(e.id);
   }
+  // A "small" lead (a turtle, a sparrow) ends up hidden behind the caption.
+  for (const e of v.entities) if (e.hero && e.kind === "creature" && e.size === "small") e.size = "medium";
   heroes = v.entities.filter((e) => e.hero);
   if (!heroes.some((e) => onStage.includes(e.id))) {
     const lead = v.entities.find((e) => onStage.includes(e.id));
@@ -240,9 +244,9 @@ TASK: plan the whole story, then write scene 1.
 - kind: "human" for every person (child, parent, nurse, farmer, shopkeeper), "creature" for animals and imaginary beings, "object" for things. age is "child" for children.
 - nameEn: the common English noun for what it is (for example "peacock", "child", "bicycle"). nameLocal: the same name written in the story's language and script.
 - At most 3 with hero=true; 1 or 2 of the heroes appear in scene1. Backdrops are not entities.
-- id: short lowercase English word. descriptionEn: what it looks like, concrete and drawable. confusablesEn: exactly 4 clearly different things a drawing of it could be mistaken for; never a synonym, breed, kind or young of the same thing (for "dog" not "puppy"). size: small (hand-held), medium (person-sized), large (vehicle, tree, big animal).
+- id: short lowercase English word. descriptionEn: what it looks like, concrete and drawable. confusablesEn: exactly 4 clearly different things a drawing of it could be mistaken for; never a synonym, breed, kind or young of the same thing (for "dog" not "puppy"), and never a same-family silhouette cousin (not "turkey" for peacock, "banjo" for sitar, "cup" for bucket, "vase" for clay pot, "goat" for buffalo, "rhinoceros" for elephant). size: small (hand-held), medium (person-sized), large (vehicle, tree, big animal).
 - beatsEn: exactly 3 one-sentence beats. Beat 3 ends in a clear dilemma.
-- question: a character (speakerId) asks the listener what to do after scene 3. text is the question and names the actual dilemma (never only "what should we do?"), reask a gentler second try. safeLabel and unsafeLabel are two short button answers (under 40 characters) to exactly the question in text: its two choices, in equal tone, neither hinting which is wise. ruleEn states what makes an answer safe.
+- question: a character (speakerId) asks the listener what to do after scene 3. text is the question and names the actual dilemma (never only "what should we do?"), reask a gentler second try. safeLabel and unsafeLabel are two short button answers (under 40 characters) to exactly the question in text: its two choices, in equal tone, neither hinting which is wise. ruleEn states what makes an answer safe. safeLabel must be what a careful adult would truly advise in real life for this exact situation, and unsafeLabel must be genuinely riskier or unkinder: check the physics and the danger before assigning them (moving a pan OFF a flame is safe, not unsafe). Never offer two equally safe choices.
 - endingsEn: what happens after a safe and after an unsafe answer. The unsafe ending is gentle: a mishap and a lesson, nobody is badly hurt.${
     rules.length
       ? `
@@ -342,6 +346,10 @@ export function middleScenes(key: Key, id: string, session: Session): Promise<Se
         // A scene too many is trimmed here rather than paid for again.
         v.scenes = v.scenes.slice(0, 2);
         v.scenes.forEach((s) => onlyCast(s, ids));
+        // Seen live: scene 3 spoke the question, and then it was asked again.
+        const asked = spine.question.text.trim().toLowerCase().replace(/[?.!।]+$/, "");
+        for (const s of v.scenes) if (s.lines.length > 1) s.lines = s.lines.filter((l) => !l.text.toLowerCase().includes(asked));
+        if (v.scenes.some((s) => s.lines.some((l) => l.text.toLowerCase().includes(asked)))) return "do not speak the question in scenes 2 or 3; lead up to it";
         return v.scenes.length !== 2 ? "exactly 2 scenes" : (v.scenes.map((s) => checkScene(s, ids, session.language)).find(Boolean) ?? null);
       },
     );

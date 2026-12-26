@@ -47,7 +47,7 @@ const drillSpine = {
 
 const drawing = (tag) => ({
   viewBox: [0, 0, 100, 100],
-  parts: [{ name: tag, z: 0, pivot: [50, 90], motion: "idle", shapes: [{ type: "ellipse", cx: 50, cy: 60, rx: 30, ry: 34, fill: "primary" }] }],
+  parts: [{ name: tag, z: 0, pivot: [50, 90], motion: "idle", shapes: [{ type: "ellipse", cx: 50, cy: 60, rx: 30, ry: 34, fill: tag === "repaired" ? "accent" : "primary" }] }],
   face: null,
   anchors: { ground: [50, 94], top: [50, 26] },
 });

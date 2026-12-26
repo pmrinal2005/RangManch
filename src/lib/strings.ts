@@ -68,7 +68,7 @@ export const S = {
     tapToPlay: "Tap to play",
     understanding: "Understanding your idea",
     sample: "Sample story",
-    sampleWhy: "The story maker is not connected here, so a sample story stands in for your idea.",
+    sampleWhy: "This is a rehearsal story, not one made from your idea.",
   },
 
   hero: {
@@ -98,6 +98,7 @@ export const S = {
     listening: "Listening",
     denied: "Mic is off. Type your story instead.",
     empty: "I could not hear that. Try again.",
+    noKey: "Add your Sarvam key (top of the page) to make your own story. Your idea is kept.",
     seconds: (n: number) => `${n} seconds left`,
     ideas: "Idea starters",
     ideasHint: "Pick one, then read it aloud.",

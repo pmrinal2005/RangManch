@@ -63,3 +63,34 @@ node scripts/live-api.mjs <url>                     about 1.5 credits
 node scripts/live-languages.mjs <url>               about 5 credits
 node scripts/live-drill.mjs <url> <page.png> [lang] about 2 credits
 ```
+
+## Audit correction and second live run
+
+Corrections to the text above:
+
+- The 260 showcase voice files were never committed. They have now been recorded
+  again into `public/audio` (260 of 260, see `docs/live/audio-integrity.json`).
+- "Showcases offline" means a tab that is already open. There is no service worker.
+- The first Clef calibration kept no drawings and had only two negatives.
+- The bake-off images and raw results are not in git, so "8 of 10" is unverified.
+- Typed ideas could show a sample story (Vercel without `DATABASE_URL`, or no
+  key). Fixed; see `scripts/verify-stateless.mjs`.
+
+Results against the real API with a server key:
+
+| Check | Result |
+|---|---|
+| Typed idea in the dashboard, Vercel mode, no database (English, Hindi) | 2 of 2 new stories, played to an ending, no errors |
+| API walk with voice, story, translation (`live-api.mjs`) | All steps passed |
+| Whole story in 11 languages (`live-languages.mjs`) | 11 of 11 |
+| 40-answer branch suite (typed text) | 40 of 40, 0 unsafe scored safe |
+| Safety drill through Document AI (generated test sheet) | Rules verbatim with boxes, consequence attached |
+| Clef calibration, 30 new drawings + 10 broken (n=37 without examples) | 31 of 37 at 0.3: TP 20, FP 2, TN 11, FN 4 |
+
+The calibration labels are AI-made: names hidden, but the labeller knew the
+subject list. Excluding the broken fragments leaves only 4 negatives, so 0.3
+stays provisional.
+
+Still needs people: blind human labels, the bake-off gate, listening to the
+voices, real phones (mic, iOS), real photographed safety sheets, 3 to 5 users,
+and the 30-prompt gate (about 150 credits).

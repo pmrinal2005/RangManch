@@ -13,22 +13,31 @@ import { AppLink } from "../shell/AppLink";
 import { StatePill } from "../shell/TopNav";
 import { CastRow } from "./CastRow";
 import { DrawingQueue } from "./DrawingQueue";
+import { ExportCard } from "./ExportCard";
 import { Stage } from "./Stage";
 import { Stepper } from "./Stepper";
 import { StoryInfo } from "./StoryInfo";
 import { Timeline } from "./Timeline";
+import { TranscriptCard } from "./TranscriptCard";
 
-function Details() {
+function Details({ onJump }: { onJump?: () => void }) {
+  const { story } = useApp();
   return (
     <div className="grid gap-3.5">
       <div className="card p-4">
         <DrawingQueue />
       </div>
       <div className="card p-4">
+        <ExportCard />
+      </div>
+      <div className="card p-4">
         <CastRow />
       </div>
       <div className="card p-4">
         <StoryInfo />
+      </div>
+      <div className="card overflow-hidden">
+        <TranscriptCard key={story?.id} onJump={onJump} />
       </div>
     </div>
   );
@@ -164,7 +173,7 @@ export function StageScreen() {
       </div>
       {!wide && (
         <Sheet open={sheet} onOpenChange={setSheet} title={S.panel.title}>
-          <Details />
+          <Details onJump={() => setSheet(false)} />
         </Sheet>
       )}
       {drill && source && <SourceDrawer open={src.open} onOpenChange={src.change} source={source} rule={rule} />}

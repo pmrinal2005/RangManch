@@ -3,6 +3,7 @@ import { showcaseAssets, showcaseIn, type Showcase } from "@/fixtures/showcases"
 import { SAMPLE_PAGE } from "@/fixtures/stories";
 import { ApiError, call, delay, within } from "../api";
 import { StagePlayer, type Clip } from "../audio/player";
+import type { ExportSnapshot } from "../export/model";
 import {
   LANG_CODES,
   AnswerResponse,
@@ -48,6 +49,7 @@ import {
   type Origin,
   type SlotStatus,
 } from "./machine";
+import { exportBlock, heardKey } from "./transcript";
 import { buildTimeline, lineAt, nextGap, PRESENT, stillTimeline, type Timeline } from "./timeline";
 
 const HERO_DEADLINE = 10_000;
@@ -111,6 +113,8 @@ export class StoryEngine {
   private lateRepairs = new Map<string, PreparedAsset>();
   private still: StillSource | null = null;
   private lastLine: string | null = null;
+  /** Scene requests still on their way. A language switch waits for them. */
+  private pendingScenes = 0;
   private advanced = true;
   private waitingFor: Slot | null = null;
   private startedAt = 0;
@@ -664,7 +668,16 @@ export class StoryEngine {
     return scene;
   }
 
-  private async loadSlot(slot: Slot, { verdict }: { verdict?: Verdict }, signal: AbortSignal): Promise<string | null> {
+  private async loadSlot(slot: Slot, options: { verdict?: Verdict }, signal: AbortSignal): Promise<string | null> {
+    this.pendingScenes++;
+    try {
+      return await this.fetchSlot(slot, options, signal);
+    } finally {
+      this.pendingScenes--;
+    }
+  }
+
+  private async fetchSlot(slot: Slot, { verdict }: { verdict?: Verdict }, signal: AbortSignal): Promise<string | null> {
     this.setSlot(slot, "drawing");
     const scene = await this.fetchScene(slot, verdict, signal);
     if (signal.aborted) return null;
@@ -720,8 +733,8 @@ export class StoryEngine {
             if (!signal.aborted) data = await within(job(), budget, null);
           }
           clip = data ? await within(this.player.decode(data), 4000, null) : null;
-          // The encoded voice is kept for "Recent". The mic recording never is.
-          if (clip && data && !still) clip.data = data;
+          // The encoded voice is kept for "Recent" and for exports. The mic recording never is.
+          if (clip && data) clip.data = data;
         } catch (e) {
           if (e instanceof ApiError && e.kind === "aborted") return;
         }
@@ -781,7 +794,9 @@ export class StoryEngine {
     const slots = { ...this.state.slots };
     for (const s of SLOTS) if (slots[s] === "playing") slots[s] = "played";
     slots[slot] = "playing";
-    const patch: Partial<AppState> = { slot, slots, holding: false, paused: false, needsTap: false, speaking: null, said: null };
+    const patch: Partial<AppState> = { slot, slots, holding: false, paused: false, needsTap: false, speaking: null, said: null, activeLine: null };
+    // Whatever lies before this point is past, even if it was skipped over.
+    this.hearSlots(SLOTS.indexOf(slot));
 
     if (slot === "question") {
       const again = this.state.ask > 0;
@@ -789,6 +804,9 @@ export class StoryEngine {
       if (again) scene = { ...scene, lines: [{ id: q.reaskId, who: q.asker, text: q.reask, emotion: "worried" }] };
       if (this.state.phase === "playing") this.flow("ASK", patch);
       else this.patch(patch);
+      // The bubble shows the question at once, so the transcript does too.
+      const asked = this.state.scenes[id].lines[0];
+      if (asked) this.hear([heardKey(id, asked.id), ...(again ? [heardKey(id, q.reaskId)] : [])]);
       // The question has its own bubble, so it is not captioned twice.
       this.timeline = { ...this.timelineFor(scene), captions: false, question: { asker: q.asker, tiltFrom: again ? 0 : undefined } };
     } else {
@@ -831,6 +849,10 @@ export class StoryEngine {
         speaking: line && line.who !== "narrator" ? line.who : null,
         said: line ? { who: name, text: line.text } : this.state.said,
       });
+      if (line) {
+        this.patch({ activeLine: line.id });
+        this.hear([heardKey(tl.scene.id, line.id)]);
+      }
     }
     if (!this.advanced) {
       const last = tl.lines[tl.lines.length - 1];
@@ -851,6 +873,7 @@ export class StoryEngine {
     else if (phase === "ending") {
       if (this.state.answer?.verdict === "safe") this.timeline = { ...this.timeline, confettiFrom: this.player.now() };
       this.setSlot("ending-2", "played");
+      this.hearSlots(SLOTS.length);
       this.flow("FINISH", { speaking: null });
       void this.keepStory();
     }
@@ -900,11 +923,11 @@ export class StoryEngine {
         }
         return;
       }
-      this.patch({ answer: result, chosen: verdict });
+      this.patch({ answer: result, chosen: verdict, path: verdict === this.state.path ? verdict : null });
       await Promise.all([this.loadEndings(verdict, signal), delay(result.heardEnglish ? 1900 : 700, signal)]);
       if (signal.aborted) return;
       this.stopThinking();
-      this.flow("RESOLVE");
+      this.flow("RESOLVE", { path: verdict });
       this.enter("ending-1");
     } catch (e) {
       if (signal.aborted) return;
@@ -1077,6 +1100,83 @@ export class StoryEngine {
     this.enter("scene-1");
   }
 
+  /* ---------- transcript ---------- */
+
+  private hear(keys: string[]) {
+    const fresh = keys.filter((k) => !this.state.heard[k]);
+    if (fresh.length) this.patch({ heard: { ...this.state.heard, ...Object.fromEntries(fresh.map((k) => [k, true as const])) } });
+  }
+
+  /** Marks every line of the first `count` scenes as reached. */
+  private hearSlots(count: number) {
+    const { slotScene, scenes } = this.state;
+    this.hear(
+      SLOTS.slice(0, count).flatMap((slot) => {
+        const scene = scenes[slotScene[slot] ?? ""];
+        return scene ? scene.lines.map((l) => heardKey(scene.id, l.id)) : [];
+      }),
+    );
+  }
+
+  /** Takes the player to a line that has already been revealed in the transcript. */
+  seekLine(slot: Slot, lineId: string) {
+    if (!this.canReplay || this.state.translating || this.state.error) return;
+    const scene = this.state.scenes[this.state.slotScene[slot] ?? ""];
+    if (!scene) return;
+    if (slot === "question") {
+      // Already asking: nothing to move, and the choice stays on screen.
+      if (this.state.slot === "question" && this.state.phase !== "playing") return;
+      this.jump(slot);
+      return;
+    }
+    if (slot.startsWith("ending")) {
+      const { path, slots, slotScene } = this.state;
+      if (!path || !slotScene["ending-1"] || !slotScene["ending-2"]) return;
+      const ready = (s: Slot) => (slots[s] === "waiting" ? "ready" : slots[s]);
+      const moved = this.flow("REVISIT_ENDING", {
+        answer: this.state.answer?.verdict === path ? this.state.answer : { verdict: path, heardEnglish: null },
+        chosen: path,
+        slots: { ...slots, "ending-1": ready("ending-1"), "ending-2": ready("ending-2") },
+      });
+      if (!moved) return;
+      this.enter(slot);
+    } else this.jump(slot);
+    if (this.state.slot !== slot || this.state.holding || this.state.needsTap) return;
+    const line = this.timeline.lines.find((l) => l.id === lineId);
+    // The first line starts with the scene. Later ones start a breath early.
+    if (!line || line === this.timeline.lines[0]) return;
+    this.player.play(
+      this.timeline,
+      Object.fromEntries(this.timeline.lines.map((l) => [l.id, this.clips.get(this.clipKey(l.id)) ?? undefined])),
+      Math.max(0, line.startMs - 60),
+    );
+  }
+
+  /** Everything an export needs, frozen at this moment. Null until the story is complete. */
+  exportSnapshot(): ExportSnapshot | null {
+    const { story, language, mode, answer, scenes, slotScene, brief } = this.state;
+    if (exportBlock(this.state) || !story || !language || !answer || answer.verdict === "unclear") return null;
+    const parts = SLOTS.map((slot) => ({ slot, scene: scenes[slotScene[slot] as string] }));
+    const clips: Record<string, Clip> = {};
+    for (const { scene } of parts) {
+      for (const line of scene.lines) {
+        const clip = this.clips.get(this.clipKey(line.id, language));
+        if (clip) clips[line.id] = clip;
+      }
+    }
+    return {
+      story,
+      language,
+      mode,
+      verdict: answer.verdict,
+      title: brief?.title ?? story.title,
+      brief: brief?.brief ?? story.brief,
+      parts,
+      clips,
+      assets: { ...this.assets, ...Object.fromEntries(this.lateRepairs) },
+    };
+  }
+
   /* ---------- language ---------- */
 
   async setLanguage(lang: Lang) {
@@ -1086,39 +1186,48 @@ export class StoryEngine {
     this.versions.set(from, { story: this.story, scenes: this.state.scenes });
     this.patch({ translating: lang });
     try {
-      const wanted = Object.keys(this.state.scenes);
-      let next = this.versions.get(lang);
-      if (!next || wanted.some((id) => !next?.scenes[id])) {
-        if (this.still) {
-          if (!this.still.translate) throw new ApiError("unavailable", "translate");
-          next = this.still.translate(lang);
-        } else {
-          const c = this.api("translate", { storyId: this.story.id, language: lang, sceneIds: wanted });
-          const res = await call(c.path, c.body, TranslateResponse, c.opts);
-          const scenes = Object.fromEntries(res.scenes.map((s) => [s.id, s]));
-          const bad = [...checkStoryRefs(res.story), ...res.scenes.flatMap((s) => checkSceneRefs(res.story, s))];
-          if (bad.length || wanted.some((id) => !scenes[id])) throw new ApiError("bad-response", "translate", bad[0]);
-          next = { story: res.story, scenes };
+      for (;;) {
+        // Scenes still being written would otherwise be dropped, or stay in the old language.
+        while (this.pendingScenes > 0 && !this.state.error) await delay(200, signal);
+        if (signal.aborted) return;
+        if (this.state.error) return this.patch({ translating: null });
+        const wanted = Object.keys(this.state.scenes);
+        let next = this.versions.get(lang);
+        if (!next || wanted.some((id) => !next?.scenes[id])) {
+          if (this.still) {
+            if (!this.still.translate) throw new ApiError("unavailable", "translate");
+            next = this.still.translate(lang);
+          } else {
+            const c = this.api("translate", { storyId: this.story.id, language: lang, sceneIds: wanted });
+            const res = await call(c.path, c.body, TranslateResponse, c.opts);
+            const scenes = Object.fromEntries(res.scenes.map((s) => [s.id, s]));
+            const bad = [...checkStoryRefs(res.story), ...res.scenes.flatMap((s) => checkSceneRefs(res.story, s))];
+            if (bad.length || wanted.some((id) => !scenes[id])) throw new ApiError("bad-response", "translate", bad[0]);
+            next = { story: res.story, scenes };
+          }
         }
+        if (signal.aborted) return;
+        const v = next;
+        const lines = wanted.flatMap((id) => v.scenes[id]?.lines ?? []);
+        const q = v.story.question;
+        await Promise.all([
+          loadStageFont(lang, v.story.title + v.story.question.text),
+          this.voice([...lines, { id: q.reaskId, text: q.reask, who: q.asker }], signal, lang, v.story),
+        ]);
+        if (signal.aborted) return;
+        // A scene that arrived while we were translating must be translated too.
+        if (this.pendingScenes > 0 || Object.keys(this.state.scenes).some((id) => !wanted.includes(id))) continue;
+        this.versions.set(lang, v);
+        clearLayoutCache();
+        this.patch({
+          translating: null,
+          language: lang,
+          story: v.story,
+          scenes: Object.fromEntries(wanted.map((id) => [id, v.scenes[id]])),
+          brief: this.state.brief ? { ...this.state.brief, title: v.story.title, brief: v.story.brief } : null,
+        });
+        break;
       }
-      if (signal.aborted) return;
-      const v = next;
-      const lines = wanted.flatMap((id) => v.scenes[id]?.lines ?? []);
-      const q = v.story.question;
-      await Promise.all([
-        loadStageFont(lang, v.story.title + v.story.question.text),
-        this.voice([...lines, { id: q.reaskId, text: q.reask, who: q.asker }], signal, lang, v.story),
-      ]);
-      if (signal.aborted) return;
-      this.versions.set(lang, v);
-      clearLayoutCache();
-      this.patch({
-        translating: null,
-        language: lang,
-        story: v.story,
-        scenes: Object.fromEntries(wanted.map((id) => [id, v.scenes[id]])),
-        brief: this.state.brief ? { ...this.state.brief, title: v.story.title, brief: v.story.brief } : null,
-      });
       if (this.state.phase === "judging") return;
       if (this.state.phase === "done") this.flow("TO_ENDING");
       else if (this.state.phase === "answering") this.flow("TO_QUESTION");

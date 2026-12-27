@@ -205,6 +205,40 @@ export const S = {
   secret: "Secret until you answer",
   timeline: "Scenes",
 
+  export: {
+    title: "Export",
+    button: "Export story",
+    choose: "Choose a format",
+    ready: "Your story is complete along the path you chose.",
+    preparing: "Preparing",
+    recording: (pct: number) => `Recording video ${pct}%`,
+    recordingHint: "Recorded in real time. Keep this tab open and visible.",
+    cancel: "Cancel",
+    done: (file: string) => `Exported ${file}`,
+    failed: "The export did not work. Please try again, or pick another format.",
+    noVideo: "This browser cannot record video",
+    why: {
+      unfinished: "Select a story direction and wait for the full story to finish generating before exporting.",
+      ending: "Your ending is still being generated.",
+      drawings: "Drawings are still being finished.",
+      translating: "Wait for the new language to finish.",
+      stopped: "The story stopped before it was finished.",
+    },
+  },
+
+  transcript: {
+    title: "Transcript",
+    copy: "Copy transcript",
+    copied: "Copied",
+    copyFailed: "Could not copy the transcript.",
+    empty: "Lines appear here as the story plays.",
+    updating: "Updating the transcript",
+    follow: "Jump to current line",
+    choice: "Your choice",
+    ending: "Ending",
+    goTo: "Play from this line",
+  },
+
   panel: {
     title: "Story details",
     show: "Show details",

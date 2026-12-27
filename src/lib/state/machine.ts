@@ -60,6 +60,13 @@ export interface AppState {
   /** Bumped when a drawing changes, so small canvases redraw. */
   assetTick: number;
 
+  /** Lines the audience has reached, as "sceneId:lineId". The transcript shows only these. */
+  heard: Record<string, true>;
+  /** The line being spoken, or last spoken, in the scene on stage. */
+  activeLine: string | null;
+  /** The direction whose ending is loaded. Outlives a return to the question. */
+  path: Verdict | null;
+
   speaking: string | null;
   said: { who: string | null; text: string } | null;
   paused: boolean;
@@ -121,6 +128,9 @@ export const initialState: AppState = {
   assetOrder: [],
   assetStatus: {},
   assetTick: 0,
+  heard: {},
+  activeLine: null,
+  path: null,
   speaking: null,
   said: null,
   paused: false,
@@ -167,6 +177,8 @@ const FLOW = {
   TO_SCENE: { playing: "playing", question: "playing", answering: "playing", ending: "playing", done: "playing" },
   TO_QUESTION: { question: "question", answering: "question", ending: "question", done: "question" },
   TO_ENDING: { ending: "ending", done: "ending" },
+  /** From the transcript: back into an ending that has already been watched. */
+  REVISIT_ENDING: { playing: "ending", question: "ending", answering: "ending", ending: "ending", done: "ending" },
 } satisfies Record<string, Partial<Record<Phase, Phase>>>;
 
 export type FlowEvent = keyof typeof FLOW | "RESET";

@@ -95,7 +95,8 @@ export class StagePlayer {
     this.base = performance.now();
   }
 
-  play(timeline: Timeline, clips: Record<string, Clip | undefined>) {
+  /** `fromMs` starts part way through a scene, as when a transcript line is picked. */
+  play(timeline: Timeline, clips: Record<string, Clip | undefined>, fromMs = 0) {
     this.stopSources();
     this.held = null;
     const voiced = timeline.lines.filter((l) => clips[l.id]);
@@ -110,16 +111,17 @@ export class StagePlayer {
     if (ctx && this.deafAt !== null && ctx.currentTime !== this.deafAt) this.deafAt = null;
     if (!ctx || !this.gain || this.deafAt !== null) {
       this.startSilent();
+      this.base -= fromMs;
       return;
     }
     this.audioClock = true;
     this.pausedAt = null;
     this.startedAt = performance.now();
     this.stuck = { ctxTime: -1, since: this.startedAt };
-    this.base = ctx.currentTime + 0.05;
+    this.base = ctx.currentTime + 0.05 - fromMs / 1000;
     for (const line of voiced) {
       const clip = clips[line.id];
-      if (!clip) continue;
+      if (!clip || line.startMs < fromMs) continue;
       const src = ctx.createBufferSource();
       src.buffer = clip.buffer;
       src.connect(this.gain);

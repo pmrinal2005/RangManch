@@ -106,7 +106,7 @@ export function Composer({ root }: { root: RefObject<HTMLDivElement | null> }) {
     <div ref={root} id="composer" className="relative z-10 mx-auto w-full max-w-[740px]">
       <motion.div layoutId="composer" aria-hidden className="absolute inset-0 bg-surface-1 shadow-float" style={{ borderRadius: 24 }} />
       <Tabs.Root value={tab} onValueChange={choose} aria-label={S.composer.label} className="relative overflow-hidden rounded-stage border border-line bg-surface-1">
-        <Tabs.List aria-label={S.composer.label} className="flex bg-black/35 px-2 pt-2">
+        <Tabs.List aria-label={S.composer.label} className="composer-tabs flex bg-black/35 px-2 pt-2">
           {TABS.map(([id, name, Icon]) => (
             <Tabs.Trigger
               key={id}

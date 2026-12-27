@@ -8,6 +8,7 @@ import { sidebar } from "@/lib/state/ui";
 import { refreshRecents } from "@/lib/storage/recents";
 import { useSettings } from "@/lib/storage/settings";
 import { S } from "@/lib/strings";
+import { applyTheme } from "@/lib/theme";
 import { ErrorBoundary } from "../common/ErrorBoundary";
 import { Toasts } from "../common/Toast";
 import { Dialogs } from "./Dialogs";
@@ -44,7 +45,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, []);
   useLayoutEffect(() => {
     sidebar.sync(path);
-    document.documentElement.dataset.theme = path.startsWith("/drill") ? "paper" : "stage";
+    applyTheme(path);
   }, [path]);
   useEffect(() => {
     engine.routeChanged(path);

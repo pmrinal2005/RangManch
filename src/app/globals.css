@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* Night Stage. Two themes: "stage" everywhere, "paper" for the drill workspace. */
+/* Night Stage (default) and Storybook Morning (light). "paper" is the drill workspace in both. */
 
 :root,
 [data-theme="stage"] {
@@ -55,6 +55,53 @@
   --glass: rgba(255, 255, 255, 0.86);
   --overlay: #ffffff;
   --float: 0 18px 40px -28px rgba(23, 21, 28, 0.45);
+}
+
+/* ---------- Storybook Morning: warm paper, warm ink, the same saffron ---------- */
+
+[data-theme="storybook"] {
+  color-scheme: light;
+  --bg: #faf6f0;
+  --sidebar: #f3ede4;
+  --surface-1: #ffffff;
+  --surface-2: #f3ede4;
+  --line: rgba(28, 25, 23, 0.1);
+  --line-strong: rgba(28, 25, 23, 0.2);
+  --text: #1c1917;
+  --text-2: #57534e;
+  --text-3: #6b645e;
+  --primary: #1c1917;
+  --primary-ink: #faf6f0;
+  --accent: #f97316;
+  --accent-ink: #1c1917;
+  --focus: #5a3fe0;
+  --focus-ink: #ffffff;
+  --ok: #13794a;
+  --warn: #8a5d00;
+  --danger: #b3261e;
+  --highlight: #ddf34a;
+  --highlight-ink: #14160a;
+  --glass: rgba(255, 253, 249, 0.88);
+  --overlay: #fffdf9;
+  --float: 0 20px 44px -28px rgba(87, 60, 30, 0.38);
+}
+/* Saffron fills stay bright; small saffron marks on cream go deeper to stay legible. */
+[data-theme="storybook"] .text-accent {
+  color: #c2410c;
+}
+[data-theme="storybook"] [data-bar] {
+  background-color: #ea580c;
+  opacity: 0.85 !important;
+}
+[data-theme="storybook"] .composer-tabs {
+  background: var(--surface-2);
+}
+/* The drill band on Home is a paper card: warm it so it sits on the cream page. */
+[data-theme="storybook"] [data-theme="paper"] {
+  --bg: #f3ede4;
+  --surface-2: #ece4d8;
+  --line: rgba(28, 25, 23, 0.1);
+  border: 1px solid var(--line);
 }
 
 :root {
@@ -276,6 +323,9 @@
 [data-theme="paper"] .stage-glow {
   display: none;
 }
+[data-theme="storybook"] .stage-glow {
+  opacity: 0.22;
+}
 
 /* ---------- small loops ---------- */
 
@@ -458,4 +508,171 @@
 }
 [data-motion="reduce"] :is(.side, .side .fade) {
   transition: none;
+}
+
+/* ---------- light / dark toggle and its wave (themeWave.ts) ---------- */
+
+.theme-toggle {
+  transition:
+    transform 220ms cubic-bezier(0.37, 0, 0.63, 1),
+    background-color 140ms ease-out;
+}
+.theme-toggle:active,
+.theme-toggle[data-pressed] {
+  transform: scale(0.92);
+}
+/* A slightly larger touch target than the 36px circle. */
+.theme-toggle::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+.theme-icon {
+  grid-area: 1 / 1;
+  transition:
+    transform 1100ms cubic-bezier(0.37, 0, 0.63, 1),
+    opacity 1100ms cubic-bezier(0.37, 0, 0.63, 1);
+}
+.theme-sun {
+  color: #ff9d45;
+}
+.theme-moon {
+  color: #92400e;
+  opacity: 0;
+  transform: rotate(-120deg) scale(0.4);
+}
+html[data-mode="light"] .theme-sun {
+  opacity: 0;
+  transform: rotate(120deg) scale(0.4);
+}
+html[data-mode="light"] .theme-moon {
+  opacity: 1;
+  transform: none;
+}
+
+/*
+ * Keeping the logo centred now that the row holds one more button.
+ * Phones: tighter pills. Tight bands: the short "Key" label. Every button keeps its full aria-label.
+ */
+@media (max-width: 420px) {
+  .nav-tools {
+    gap: 4px;
+  }
+  .nav-tools .key-pill {
+    gap: 4px;
+    padding-inline: 10px;
+  }
+}
+@media (min-width: 421px) and (max-width: 539px), (min-width: 768px) and (max-width: 899px) {
+  .nav-tools .key-long {
+    display: none;
+  }
+  .nav-tools .key-word {
+    display: inline;
+  }
+}
+@media (max-width: 359px) {
+  .nav-tools .key-word {
+    display: none;
+  }
+}
+/* With the offline or showcase-mode pill in the row too, both pills shrink to their icons. */
+@media (max-width: 1099px) {
+  .nav-tools:has([role="status"]) {
+    gap: 2px;
+  }
+  .nav-tools:has([role="status"]) :is(.key-long, .key-word) {
+    display: none;
+  }
+  .nav-tools:has([role="status"]) .key-pill {
+    width: 36px;
+    justify-content: center;
+    padding-inline: 0;
+  }
+  .nav-tools [role="status"] {
+    gap: 0;
+    padding-inline: 7px;
+  }
+  .nav-tools [role="status"] > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+@media (max-width: 340px) {
+  .nav-tools:has([role="status"]) :is(.theme-toggle, .key-pill) {
+    width: 32px;
+  }
+  .nav-tools [role="status"] {
+    padding-inline: 4px;
+  }
+}
+
+.theme-wave-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 100;
+  pointer-events: none;
+  view-transition-name: theme-wave;
+}
+/* Scoped to theme changes, so no other view transition is affected. */
+html[data-theme-wave]::view-transition {
+  pointer-events: none;
+}
+html[data-theme-wave="wave"]::view-transition-old(root),
+html[data-theme-wave="wave"]::view-transition-new(root),
+html[data-theme-wave="wave"]::view-transition-group(theme-wave),
+html[data-theme-wave="wave"]::view-transition-new(theme-wave) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+html[data-theme-wave="wave"]::view-transition-old(theme-wave) {
+  display: none;
+}
+html[data-theme-wave="wave"]::view-transition-new(root) {
+  clip-path: circle(22px at var(--wave-x) var(--wave-y));
+}
+html[data-theme-wave="fade"]::view-transition-group(*),
+html[data-theme-wave="fade"]::view-transition-old(*),
+html[data-theme-wave="fade"]::view-transition-new(*) {
+  animation-duration: 200ms;
+}
+/* The crossfade for browsers without view transitions. */
+html.theme-fade *,
+html.theme-fade *::before,
+html.theme-fade *::after {
+  transition:
+    background-color 200ms linear,
+    border-color 200ms linear,
+    color 200ms linear,
+    fill 200ms linear,
+    stroke 200ms linear !important;
+}
+
+/* Reduced motion: the icons simply trade places. */
+@media (prefers-reduced-motion: reduce) {
+  .theme-toggle {
+    transition: none;
+  }
+  .theme-toggle:active,
+  .theme-toggle[data-pressed] {
+    transform: none;
+  }
+  .theme-icon {
+    transform: none !important;
+    transition: opacity 200ms linear;
+  }
+}
+[data-motion="reduce"] .theme-toggle {
+  transition: none;
+  transform: none;
+}
+[data-motion="reduce"] .theme-icon {
+  transform: none !important;
+  transition: opacity 200ms linear;
 }

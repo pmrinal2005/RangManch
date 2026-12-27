@@ -72,11 +72,11 @@ export function KeyPill() {
         onClick={() => openWith(true)}
         aria-haspopup="dialog"
         aria-label={has ? "Your Sarvam key is in use. Change it" : "Add your own Sarvam key"}
-        className="press inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-line-strong bg-surface-1 px-3.5 text-meta font-semibold text-text hover:bg-surface-2"
+        className="key-pill press inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-line-strong bg-surface-1 px-3.5 text-meta font-semibold text-text hover:bg-surface-2"
       >
         <KeyRound size={16} strokeWidth={1.75} aria-hidden className={has ? "text-focus" : "text-accent"} />
-        <span className="max-[420px]:hidden">{has ? "My key: on" : "Add Sarvam key"}</span>
-        <span className="min-[421px]:hidden">Key</span>
+        <span className="key-long max-[420px]:hidden">{has ? "My key: on" : "Add Sarvam key"}</span>
+        <span className="key-word min-[421px]:hidden">Key</span>
       </button>
       <Dialog open={open} onOpenChange={openWith} title="Your Sarvam key" description="Stories then run on your own credits, with no daily limit from this site.">
         <form

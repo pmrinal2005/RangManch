@@ -4,7 +4,6 @@ import { MotionConfig } from "motion/react";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { engine } from "@/lib/state/engine";
-import { sidebar } from "@/lib/state/ui";
 import { refreshRecents } from "@/lib/storage/recents";
 import { useSettings } from "@/lib/storage/settings";
 import { S } from "@/lib/strings";
@@ -30,21 +29,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => engine.boot((href, replace) => (replace ? router.replace(href) : router.push(href))), [router]);
   useEffect(() => {
     void refreshRecents();
-    const keys = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "b") {
-        e.preventDefault();
-        sidebar.toggle();
-      }
-    };
-    window.addEventListener("keydown", keys);
-    window.addEventListener("resize", sidebar.resize);
-    return () => {
-      window.removeEventListener("keydown", keys);
-      window.removeEventListener("resize", sidebar.resize);
-    };
   }, []);
   useLayoutEffect(() => {
-    sidebar.sync(path);
     applyTheme(path);
   }, [path]);
   useEffect(() => {

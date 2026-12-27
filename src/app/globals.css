@@ -155,8 +155,8 @@
   --shadow-float: var(--float);
 }
 
-/* `slim:` styles apply inside the desktop sidebar while it is collapsed. */
-@custom-variant slim (&:where([data-side="collapsed"] .side *));
+/* `slim:` styles apply inside the desktop rail while it is shut. */
+@custom-variant slim (&:where(.side[data-open="false"] *));
 
 @layer base {
   html {
@@ -253,19 +253,26 @@
 
 /* ---------- sidebar ---------- */
 
+/* A floating rail. It opens over the page, so only its own width changes. */
 .side {
-  width: 232px;
-  transition: width 260ms var(--ease-base);
+  width: 64px;
+  box-shadow: 0 10px 28px -20px rgba(0, 0, 0, 0.45);
+  transition:
+    width 240ms var(--ease-base),
+    box-shadow 240ms var(--ease-base);
+}
+.side[data-open="true"] {
+  width: 272px;
+  box-shadow: var(--float);
 }
 .side .fade {
-  transition: opacity 130ms ease-out 120ms;
-}
-[data-side="collapsed"] .side {
-  width: 68px;
-  transition-delay: 80ms;
+  transition: opacity 160ms ease-out 70ms;
 }
 /* Labels leave first, then the width follows. */
-[data-side="collapsed"] .side .fade {
+.side[data-open="false"] {
+  transition-delay: 60ms;
+}
+.side[data-open="false"] .fade {
   opacity: 0;
   transition-delay: 0ms;
 }

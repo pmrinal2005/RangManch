@@ -27,6 +27,7 @@ const ROUGH = "Real faces, complex actions and abstract ideas may look rough.";
 
 export const S = {
   brand: "Rangmanch",
+  tagline: "Speak any story",
   skip: "Skip to content",
   close: "Close",
   cancel: "Cancel",
@@ -46,8 +47,7 @@ export const S = {
     settings: "Settings",
     recent: "Recent",
     menu: "Open menu",
-    collapse: "Collapse sidebar",
-    expand: "Expand sidebar",
+    more: "Help and settings",
     back: "Back",
   },
   quota: {

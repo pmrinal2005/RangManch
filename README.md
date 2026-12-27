@@ -470,7 +470,7 @@ The cache key is a SHA-256 of model, version, parameters and input.
 | Store | Contents |
 |---|---|
 | IndexedDB `rangmanch` | Newest 10 finished open stories: story, scenes, drawings, voices. Never recordings, transcripts, pages or drills |
-| `localStorage` | Settings, sidebar state, optional visitor key, a random session secret |
+| `localStorage` | Settings, optional visitor key, a random session secret |
 
 ---
 
@@ -516,7 +516,7 @@ How it works, Help, Limitations, Privacy, Settings and Recent stories are dialog
 | `M` | Mute |
 | `C` | Captions |
 | `F` | Full screen |
-| `Ctrl / ⌘ + B` | Sidebar |
+| `Ctrl / ⌘ + B` | Open or close the sidebar rail |
 | `Ctrl / ⌘ + Enter` | Create, while typing |
 
 ### Tips

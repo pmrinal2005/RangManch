@@ -26,7 +26,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" data-theme="stage" data-side="expanded" className={fontVariables} suppressHydrationWarning>
+    <html lang="en" data-theme="stage" className={fontVariables} suppressHydrationWarning>
       <head>
         <script>{BOOT_SCRIPT}</script>
       </head>

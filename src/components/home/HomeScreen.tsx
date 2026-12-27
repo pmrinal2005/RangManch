@@ -55,7 +55,7 @@ export function HomeScreen() {
         <HeroCarousel />
         <div className="under-hero px-4 md:px-6">
           {exhausted && online && (
-            <p role="status" className="relative z-10 mx-auto mb-3 flex w-full max-w-[740px] items-center gap-3 rounded-card border border-line-strong bg-overlay p-4 shadow-float">
+            <p role="status" className="relative z-10 mx-auto mb-3 flex w-full max-w-[920px] items-center gap-3 rounded-card border border-line-strong bg-overlay p-4 shadow-float">
               <Clapperboard size={22} strokeWidth={1.75} aria-hidden className="shrink-0 text-accent" />
               <span>
                 <span className="block text-body font-bold">{S.composer.usedUpTitle}</span>
@@ -63,15 +63,15 @@ export function HomeScreen() {
               </span>
             </p>
           )}
-          <div className="mx-auto w-full max-w-[740px] md:relative">
+          <div className="mx-auto w-full max-w-[920px] md:relative">
             <Composer root={composer} />
             <CoachMarks />
           </div>
-          <p className="mx-auto mt-4 max-w-[740px] text-center text-meta text-text-2">{S.composer.rough}</p>
+          <p className="mx-auto mt-2.5 max-w-[920px] text-center text-meta text-text-2">{S.composer.rough}</p>
         </div>
       </section>
       <div className="mx-auto w-full max-w-[1240px] px-4 md:px-6">
-        <section id="how" aria-label={S.nav.play} className="pt-12">
+        <section id="how" aria-label={S.nav.play} className="pt-3 max-md:scroll-mt-8">
           <TileRow />
         </section>
         <section id="showcases" aria-label={S.nav.showcases} className="pt-12">

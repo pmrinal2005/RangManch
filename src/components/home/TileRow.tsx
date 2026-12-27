@@ -50,7 +50,7 @@ export function TileRow() {
 
   return (
     <>
-      <header className="mb-4 flex min-h-11 items-center justify-between gap-4">
+      <header className="mb-2 flex min-h-11 items-center justify-between gap-4">
         <h2 className="text-section font-extrabold tracking-[-0.01em]">{S.tiles.title}</h2>
         {!(edge.start && edge.end) && (
           <span className="flex gap-1">

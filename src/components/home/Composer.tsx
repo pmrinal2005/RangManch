@@ -103,34 +103,34 @@ export function Composer({ root }: { root: RefObject<HTMLDivElement | null> }) {
   const label = busy ? S.status.understanding : rec.state === "requesting" ? S.composer.asking : recording ? S.composer.stop : S.composer.tap;
 
   return (
-    <div ref={root} id="composer" className="relative z-10 mx-auto w-full max-w-[740px]">
+    <div ref={root} id="composer" className="relative z-10 mx-auto w-full max-w-[920px]">
       <motion.div layoutId="composer" aria-hidden className="absolute inset-0 bg-surface-1 shadow-float" style={{ borderRadius: 24 }} />
       <Tabs.Root value={tab} onValueChange={choose} aria-label={S.composer.label} className="relative overflow-hidden rounded-stage border border-line bg-surface-1">
-        <Tabs.List aria-label={S.composer.label} className="composer-tabs flex bg-black/35 px-2 pt-2">
+        <Tabs.List aria-label={S.composer.label} className="composer-tabs flex bg-black/35 px-2 pt-1.5">
           {TABS.map(([id, name, Icon]) => (
             <Tabs.Trigger
               key={id}
               value={id}
               disabled={busy}
               className={cx(
-                "group relative flex min-h-11 flex-1 items-center justify-center gap-2 rounded-t-card px-2 text-meta font-semibold text-text-2 transition-colors duration-150 hover:text-text focus-visible:-outline-offset-4 disabled:cursor-not-allowed disabled:opacity-60 md:text-body",
+                "group relative flex min-h-12 flex-1 items-center justify-center gap-2 rounded-t-card px-2 text-meta font-semibold text-text-2 transition-colors duration-150 hover:text-text focus-visible:-outline-offset-4 disabled:cursor-not-allowed disabled:opacity-60 md:gap-2.5 md:text-[18px]",
                 "data-[state=active]:bg-surface-1 data-[state=active]:text-text",
                 // Little inverse corners, so the active tab flows into the body.
                 "before:pointer-events-none before:absolute before:-left-3 before:bottom-0 before:size-3 before:opacity-0 before:[background:radial-gradient(circle_at_0_0,transparent_12px,var(--surface-1)_12.5px)] data-[state=active]:before:opacity-100",
                 "after:pointer-events-none after:absolute after:-right-3 after:bottom-0 after:size-3 after:opacity-0 after:[background:radial-gradient(circle_at_100%_0,transparent_12px,var(--surface-1)_12.5px)] data-[state=active]:after:opacity-100",
               )}
             >
-              <Icon size={18} strokeWidth={1.75} aria-hidden className="max-[350px]:hidden" />
+              <Icon strokeWidth={1.75} aria-hidden className="size-5 max-[350px]:hidden md:size-[22px]" />
               <span className="whitespace-nowrap">{name}</span>
             </Tabs.Trigger>
           ))}
         </Tabs.List>
 
         {/* The three bodies share one height, so nothing below ever jumps. */}
-        <div className="grid min-h-[288px] md:min-h-[276px]">
-          <Tabs.Content value="speak" className="flex flex-col px-4 pb-4 pt-5 outline-none md:px-5" tabIndex={-1}>
-            <div className="grid min-h-13 place-items-center text-center">
-              {!idea && <p className="text-[17px] font-semibold leading-6">{S.composer.line}</p>}
+        <div className="grid min-h-[272px] md:min-h-[236px]">
+          <Tabs.Content value="speak" className="flex flex-col px-4 pb-3 pt-3 outline-none md:px-5" tabIndex={-1}>
+            <div className="grid min-h-12 place-items-center text-center">
+              {!idea && <p className="text-[18px] font-semibold leading-7 md:text-[22px]">{S.composer.line}</p>}
               {idea && (
                 <p className="inline-flex max-w-full items-center gap-1 rounded-btn bg-surface-2 py-0.5 pl-3 text-left text-body">
                   <span className="min-w-0">
@@ -143,20 +143,21 @@ export function Composer({ root }: { root: RefObject<HTMLDivElement | null> }) {
                 </p>
               )}
             </div>
-            <div className="grid flex-1 content-center justify-items-center gap-4 py-3">
-              <Waveform mode={recording ? "live" : busy ? "flat" : "idle"} levels={rec.levels}>
-                <MicButton id="mic" state={busy ? "processing" : rec.state} secondsLeft={rec.secondsLeft} disabled={Boolean(blocked)} shake={shake} label={label} onPress={press} />
+            <div className="grid flex-1 content-center justify-items-center py-2">
+              <Waveform large height={72} mode={recording ? "live" : busy ? "flat" : "idle"} levels={rec.levels}>
+                <MicButton id="mic" size={96} state={busy ? "processing" : rec.state} secondsLeft={rec.secondsLeft} disabled={Boolean(blocked)} shake={shake} label={label} onPress={press} />
               </Waveform>
-              <p role="status" className="min-h-6 text-center text-body font-semibold">
+            </div>
+            {/* One row on wide screens. On phones the status takes its own line above. */}
+            <div className="grid grid-cols-[auto_1fr] items-center gap-x-3 md:min-h-12 md:grid-cols-[minmax(11rem,1fr)_auto_minmax(11rem,1fr)]">
+              <p role="status" className="col-span-2 min-h-7 text-center text-[17px] font-bold leading-7 md:col-span-1 md:col-start-2 md:row-start-1 md:text-[18px]">
                 {blocked ?? (composerNote && !recording && !busy ? composerNote : label)}
               </p>
-            </div>
-            <div className="flex min-h-11 items-center justify-between">
               <Popover.Root open={starters} onOpenChange={setStarters}>
                 <Popover.Trigger asChild>
-                  <button type="button" disabled={busy || recording || Boolean(blocked)} className="press group flex min-h-11 items-center gap-2.5 rounded-full pr-3 text-meta font-semibold text-text-2 hover:text-text disabled:opacity-40">
-                    <span className="grid size-11 place-items-center rounded-full border border-line-strong bg-surface-2 text-text">
-                      <Plus size={20} strokeWidth={1.75} aria-hidden />
+                  <button type="button" disabled={busy || recording || Boolean(blocked)} className="press group col-start-1 row-start-2 flex min-h-11 items-center gap-2.5 justify-self-start whitespace-nowrap rounded-full pr-3 text-body font-semibold md:row-start-1 md:text-[17px] text-text-2 hover:text-text disabled:opacity-40">
+                    <span className="grid size-11 place-items-center rounded-full border border-line-strong bg-surface-2 text-text md:size-12">
+                      <Plus size={22} strokeWidth={1.75} aria-hidden />
                     </span>
                     {S.composer.ideas}
                   </button>
@@ -181,19 +182,19 @@ export function Composer({ root }: { root: RefObject<HTMLDivElement | null> }) {
                 </Popover.Portal>
               </Popover.Root>
               {(recording || busy) && (
-                <button type="button" onClick={() => (recording ? rec.cancel() : engine.cancelStory())} className="press min-h-11 rounded-btn px-3 text-body font-semibold text-text-2 underline underline-offset-4 hover:text-text">
+                <button type="button" onClick={() => (recording ? rec.cancel() : engine.cancelStory())} className="press col-start-2 row-start-2 min-h-11 justify-self-end rounded-btn px-3 text-body font-semibold text-text-2 md:col-start-3 md:row-start-1 md:text-[17px] underline underline-offset-4 hover:text-text">
                   {S.cancel}
                 </button>
               )}
             </div>
           </Tabs.Content>
 
-          <Tabs.Content value="type" className="flex flex-col px-4 pb-4 pt-4 outline-none md:px-5" tabIndex={-1}>
+          <Tabs.Content value="type" className="flex flex-col px-4 pb-3 pt-3 outline-none md:px-5" tabIndex={-1}>
             <label htmlFor="idea" className="sr-only">
               {S.composer.typeLabel}
             </label>
             {(blocked || composerNote) && (
-              <p role="status" className="mb-2 text-body font-semibold">
+              <p role="status" className="mb-2 text-[17px] font-semibold">
                 {blocked ?? composerNote}
               </p>
             )}
@@ -212,10 +213,10 @@ export function Composer({ root }: { root: RefObject<HTMLDivElement | null> }) {
                   send();
                 }
               }}
-              className="min-h-32 w-full flex-1 resize-none rounded-btn border border-line bg-surface-2 p-4 text-[17px] leading-7 text-text outline-none placeholder:text-text-2 focus:border-focus disabled:opacity-50"
+              className="min-h-28 w-full flex-1 resize-none rounded-btn border border-line bg-surface-2 p-4 text-[18px] leading-7 text-text outline-none md:text-[20px] placeholder:text-text-2 focus:border-focus disabled:opacity-50"
             />
-            <div className="mt-3 flex min-h-11 items-center justify-between gap-3">
-              <p className="text-meta text-text-2">
+            <div className="mt-2.5 flex min-h-12 items-center justify-between gap-3">
+              <p className="text-meta text-text-2 md:text-body">
                 <span aria-label={`${text.length} of ${MAX_TEXT} characters`}>
                   {text.length} / {MAX_TEXT}
                 </span>
@@ -232,14 +233,14 @@ export function Composer({ root }: { root: RefObject<HTMLDivElement | null> }) {
                   </Button>
                 </span>
               ) : (
-                <Button look="primary" disabled={!text.trim() || Boolean(blocked)} onClick={send} className="min-w-24">
+                <Button look="primary" disabled={!text.trim() || Boolean(blocked)} onClick={send} className="!min-h-12 min-w-28 !text-[17px]">
                   {S.composer.create}
                 </Button>
               )}
             </div>
           </Tabs.Content>
 
-          <Tabs.Content value="drill" className="flex flex-col px-4 pb-4 pt-4 outline-none md:px-5" tabIndex={-1}>
+          <Tabs.Content value="drill" className="flex flex-col px-4 pb-3 pt-3 outline-none md:px-5" tabIndex={-1}>
             <DrillDrop blocked={blocked} onPage={(file) => {
               engine.holdPage(file);
               router.push("/drill");
@@ -281,16 +282,16 @@ function DrillDrop({ blocked, onPage }: { blocked: string | null; onPage: (file:
         onDragLeave={() => setOver(false)}
         onDrop={drop}
         className={cx(
-          "grid flex-1 content-center justify-items-center gap-2 rounded-card border-2 border-dashed p-4 text-center transition-colors duration-150 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus",
+          "grid flex-1 content-center justify-items-center gap-1.5 rounded-card border-2 border-dashed p-3 text-center transition-colors duration-150 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus",
           blocked ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:border-text-2",
           over ? "border-focus bg-surface-2" : "border-line-strong",
         )}
       >
-        <span className="grid size-12 place-items-center rounded-btn bg-surface-2 text-accent">
-          <FileUp size={22} strokeWidth={1.75} aria-hidden />
+        <span className="grid size-13 place-items-center rounded-btn bg-surface-2 text-accent">
+          <FileUp size={26} strokeWidth={1.75} aria-hidden />
         </span>
-        <span className="text-[17px] font-bold leading-6">{S.composer.upload}</span>
-        <span role={problem || blocked ? "alert" : undefined} className={cx("text-meta", problem ? "font-semibold text-danger" : "text-text-2")}>
+        <span className="text-[18px] font-bold leading-7 md:text-[22px]">{S.composer.upload}</span>
+        <span role={problem || blocked ? "alert" : undefined} className={cx("text-body", problem ? "font-semibold text-danger" : "text-text-2")}>
           {blocked ?? problem ?? S.composer.types}
         </span>
         <input
@@ -304,9 +305,9 @@ function DrillDrop({ blocked, onPage }: { blocked: string | null; onPage: (file:
           }}
         />
       </label>
-      <div className="mt-3 flex min-h-11 flex-wrap items-center justify-between gap-x-3">
-        <p className="text-meta font-semibold text-text-2">{S.drill.label}</p>
-        <AppLink href="/drill" prefetch className={buttonStyle("quiet", "-mx-2 !px-2")}>
+      <div className="mt-2.5 flex min-h-12 flex-wrap items-center justify-between gap-x-3">
+        <p className="text-body font-semibold text-text-2 md:text-[17px]">{S.drill.label}</p>
+        <AppLink href="/drill" prefetch className={buttonStyle("quiet", "-mx-2 !px-2 md:!text-[17px]")}>
           {S.composer.openDrill}
           <ArrowRight size={16} strokeWidth={1.75} aria-hidden />
         </AppLink>

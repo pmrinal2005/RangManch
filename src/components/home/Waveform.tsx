@@ -1,17 +1,21 @@
 "use client";
 import { useEffect, useRef, type ReactNode } from "react";
 import { useStill } from "@/lib/hooks/useMedia";
+import { cx } from "../common/Button";
 
 /** Rounded bars either side of the mic. Only their scale changes. */
 export function Waveform({
   bars = 48,
   height = 56,
+  large,
   mode,
   levels,
   children,
 }: {
   bars?: number;
   height?: number;
+  /** Wider bars and a longer reach, for the Home composer. */
+  large?: boolean;
   mode: "idle" | "live" | "flat";
   levels: (out: Float32Array) => void;
   children: ReactNode;
@@ -38,9 +42,9 @@ export function Waveform({
   }, [mode, levels, still]);
 
   const side = (key: string) => (
-    <span aria-hidden className="relative flex min-w-0 max-w-[230px] flex-1 items-center justify-between overflow-hidden" style={{ height }}>
+    <span aria-hidden className={cx("relative flex min-w-0 flex-1 items-center justify-between overflow-hidden", large ? "max-w-[330px]" : "max-w-[230px]")} style={{ height }}>
       {Array.from({ length: bars / 2 }, (_, i) => (
-        <span key={key + i} data-bar className="h-full w-[3px] rounded-full bg-accent max-[400px]:w-0.5" style={{ transform: "scaleY(0.2)", opacity: mode === "live" ? 1 : 0.45 }} />
+        <span key={key + i} data-bar className={cx("h-full w-[3px] rounded-full bg-accent max-[400px]:w-0.5", large && "md:w-1")} style={{ transform: "scaleY(0.2)", opacity: mode === "live" ? 1 : 0.45 }} />
       ))}
       {mode === "flat" && <span className="travel absolute inset-y-0 left-0 w-1/3 bg-linear-to-r from-transparent via-accent/70 to-transparent" />}
     </span>

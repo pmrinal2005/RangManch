@@ -290,6 +290,13 @@
 @media (max-width: 767px) {
   :root {
     --arc: 0.05;
+    --hero-h: clamp(260px, 35vh, 400px);
+  }
+}
+/* Short laptop screens: a slightly lower hero, so "How to play" peeks in below. */
+@media (min-width: 1024px) and (max-height: 820px) {
+  :root {
+    --hero-h: clamp(300px, 42vh, 400px);
   }
 }
 @keyframes dot-fill {

@@ -47,7 +47,7 @@ export function CoachMarks() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.26, delay: step ? 0 : 0.8 }}
-            className="absolute z-20 rounded-card border border-line-strong bg-overlay p-3 shadow-float max-md:inset-x-3 max-md:top-5 md:bottom-3 md:right-3 md:w-[272px]"
+            className="absolute z-20 rounded-card border border-line-strong bg-overlay p-3 shadow-float max-md:inset-x-3 max-md:top-5 md:bottom-3 md:right-3 md:w-[232px] lg:w-[272px]"
           >
             <div className="flex items-start gap-3" aria-live="polite">
               <span className="grid size-9 shrink-0 place-items-center rounded-btn bg-surface-2 text-accent">

@@ -340,11 +340,19 @@ export function backdropLayer(kind: Backdrop, palette: Palette, pxWidth: number)
   const w = Math.max(90, Math.ceil(pxWidth / 90) * 90);
   const key = `${kind}|${pk}|${w}`;
   const hit = cache.get(key);
-  if (hit) return hit;
+  // A browser may throw away a canvas's pixels while a tab is idle. Never hand out a blank layer.
+  if (hit && !hit.getContext("2d")?.isContextLost?.()) return hit;
+  cache.delete(key);
   const c = document.createElement("canvas");
   c.width = w;
   c.height = Math.round((w * H) / W);
-  const ctx = c.getContext("2d");
+  // Kept in ordinary memory, not on the GPU, so an idle-time GPU reset cannot empty it.
+  const ctx = c.getContext("2d", { willReadFrequently: true });
+  const forget = () => {
+    if (cache.get(key) === c) cache.delete(key);
+  };
+  c.addEventListener("contextlost", forget);
+  c.addEventListener("contextrestored", forget);
   if (ctx) {
     ctx.scale(w / W, w / W);
     ctx.lineJoin = "round";
@@ -354,6 +362,11 @@ export function backdropLayer(kind: Backdrop, palette: Palette, pxWidth: number)
   if (cache.size >= 24) cache.delete(cache.keys().next().value as string);
   cache.set(key, c);
   return c;
+}
+
+/** Forgets every painted layer, so the next picture paints them afresh. */
+export function dropBackdrops() {
+  cache.clear();
 }
 
 export function drawRain(ctx: Ctx, tMs: number, palette: Palette) {

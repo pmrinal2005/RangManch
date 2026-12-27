@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { SHOWCASES, showcaseAssets, type Showcase } from "@/fixtures/showcases";
 import { useInView, useStill } from "@/lib/hooks/useMedia";
+import { dropBackdrops } from "@/lib/render/backdrops";
 import { drawAssetSquare } from "@/lib/render/draw";
 import { drawTheatre, drawWide, type TroupeMember, type WideView } from "@/lib/render/poster";
 import { stillTimeline } from "@/lib/state/timeline";
@@ -12,7 +13,8 @@ type Paint = (ctx: CanvasRenderingContext2D, tMs: number, moving: boolean) => vo
 /**
  * One canvas that is a cached still until it is told to move. It paints when
  * it comes near the screen, repaints when its size settles, and loops only
- * while `live`. requestAnimationFrame stops by itself in hidden tabs.
+ * while `live`. requestAnimationFrame stops by itself in hidden tabs. It paints
+ * again if the browser dropped its pixels, or when the reader comes back.
  */
 function useScene(ref: RefObject<HTMLCanvasElement | null>, paint: Paint, live: boolean, opaque = true) {
   const near = useInView(ref, "320px");
@@ -39,6 +41,17 @@ function useScene(ref: RefObject<HTMLCanvasElement | null>, paint: Paint, live: 
       settle = setTimeout(fit, 120);
     });
     watch.observe(canvas);
+    // A still is painted once, so it has to be told when that paint may be gone.
+    const repaint = () => paint(ctx, at.current, false);
+    const wake = () => {
+      if (document.hidden) return;
+      dropBackdrops();
+      repaint();
+    };
+    canvas.addEventListener("contextrestored", repaint);
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("pageshow", wake);
+    window.addEventListener("focus", wake);
     let raf = 0;
     if (live) {
       const from = performance.now() - at.current;
@@ -57,6 +70,10 @@ function useScene(ref: RefObject<HTMLCanvasElement | null>, paint: Paint, live: 
       cancelAnimationFrame(raf);
       clearTimeout(settle);
       watch.disconnect();
+      canvas.removeEventListener("contextrestored", repaint);
+      document.removeEventListener("visibilitychange", wake);
+      window.removeEventListener("pageshow", wake);
+      window.removeEventListener("focus", wake);
     };
   }, [ref, near, live, paint, opaque]);
 }

@@ -1,5 +1,5 @@
 import type { AspectId, Length } from "../format";
-import { NO_JOURNEY, type Coop, type Decision, type Journey } from "./journey";
+import { NO_JOURNEY, type Coop, type Decision, type Journey, type Sketched } from "./journey";
 import type { Answer, Extraction, Lang, Mode, Scene, Slot, Story, Verdict } from "../contracts";
 
 export type Phase =
@@ -75,6 +75,7 @@ export interface AppState {
   coop: Coop | null;
   /** Choices along the road now being played. */
   decisions: Decision[];
+  sketched: Sketched[];
   /** Everything explored so far, for the story map. */
   journey: Journey;
   /** A sketch waiting to join the next part of a finished or sample story. */
@@ -160,6 +161,7 @@ export const initialState: AppState = {
   writing: false,
   coop: null,
   decisions: [],
+  sketched: [],
   journey: NO_JOURNEY,
   doodled: null,
   brief: null,

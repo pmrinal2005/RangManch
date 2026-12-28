@@ -2,6 +2,7 @@
 import { Eraser, Mic, Square, Trash2, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import { useRecorder } from "@/lib/hooks/useRecorder";
+import { keepPainted, LASTING } from "@/lib/render/lasting";
 import { engine, useApp } from "@/lib/state/engine";
 import { DOODLE_COLORS, DOODLE_WIDTHS, erase, strokesToAsset, type Stroke } from "@/lib/story/doodle";
 import { WORDS } from "@/lib/story/words";
@@ -67,7 +68,7 @@ export function DrawTwist({ onClose }: { onClose: () => void }) {
   }, [rec.state]);
 
   const redraw = useCallback((list: Stroke[]) => {
-    const ctx = canvas.current?.getContext("2d");
+    const ctx = canvas.current?.getContext("2d", LASTING);
     if (!ctx) return;
     ctx.setTransform(2, 0, 0, 2, 0, 0);
     ctx.clearRect(0, 0, SIZE, SIZE);
@@ -75,8 +76,15 @@ export function DrawTwist({ onClose }: { onClose: () => void }) {
   }, []);
   // The canvas mounts with the dialog, one frame after this component.
   useEffect(() => {
-    const id = requestAnimationFrame(() => redraw(strokes));
-    return () => cancelAnimationFrame(id);
+    let stop: (() => void) | undefined;
+    const id = requestAnimationFrame(() => {
+      redraw(strokes);
+      if (canvas.current) stop = keepPainted(canvas.current, () => redraw(strokes));
+    });
+    return () => {
+      cancelAnimationFrame(id);
+      stop?.();
+    };
   }, [strokes, redraw]);
 
   const at = (e: PointerEvent<HTMLCanvasElement>): [number, number] => {
@@ -118,7 +126,7 @@ export function DrawTwist({ onClose }: { onClose: () => void }) {
     if (!label && canvas.current) {
       const small = document.createElement("canvas");
       small.width = small.height = 256;
-      const ctx = small.getContext("2d");
+      const ctx = small.getContext("2d", LASTING);
       if (ctx) {
         ctx.fillStyle = "#ffffff";
         ctx.fillRect(0, 0, 256, 256);

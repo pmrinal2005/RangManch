@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import type { Scene, Story } from "@/lib/contracts";
 import { FRAMES, ratioOf, type AspectId } from "@/lib/format";
 import { draw, drawAssetSquare } from "@/lib/render/draw";
+import { keepPainted, LASTING } from "@/lib/render/lasting";
 import { drawWide } from "@/lib/render/poster";
 import { SKETCH_MS } from "@/lib/render/sketch";
 import { engine } from "@/lib/state/engine";
@@ -13,23 +14,28 @@ export function AssetCanvas({ assetId, story, tick, size, sketch }: { assetId: s
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;
-    const ctx = canvas?.getContext("2d");
+    const ctx = canvas?.getContext("2d", LASTING);
     const asset = engine.assets[assetId];
     if (!canvas || !ctx || !asset) return;
-    canvas.width = canvas.height = Math.round(size * Math.min(2, window.devicePixelRatio || 1));
-    if (!sketch || engine.reduced) {
-      drawAssetSquare(ctx, asset, story.palette, {});
-      return;
-    }
-    let raf = 0;
+    const moving = Boolean(sketch) && !engine.reduced;
     const from = performance.now();
-    const loop = (now: number) => {
-      const since = now - from;
-      drawAssetSquare(ctx, asset, story.palette, { since, still: false, tMs: 0 });
-      if (since < SKETCH_MS) raf = requestAnimationFrame(loop);
+    const paint = (now = performance.now()) => {
+      const px = Math.round(size * Math.min(2, window.devicePixelRatio || 1));
+      if (canvas.width !== px) canvas.width = canvas.height = px;
+      drawAssetSquare(ctx, asset, story.palette, moving ? { since: now - from, still: false, tMs: 0 } : {});
     };
-    raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
+    let raf = 0;
+    const loop = (now: number) => {
+      paint(now);
+      if (now - from < SKETCH_MS) raf = requestAnimationFrame(loop);
+    };
+    if (moving) raf = requestAnimationFrame(loop);
+    else paint();
+    const stop = keepPainted(canvas, () => paint());
+    return () => {
+      cancelAnimationFrame(raf);
+      stop();
+    };
   }, [assetId, story.palette, tick, size, sketch]);
   return <canvas ref={ref} aria-hidden className="block" style={{ width: size, height: size }} />;
 }
@@ -50,17 +56,21 @@ export function SceneStill({ scene, story, tick, aspect = "9:16" }: { scene: Sce
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;
-    const ctx = canvas?.getContext("2d");
+    const ctx = canvas?.getContext("2d", LASTING);
     if (!canvas || !ctx) return;
-    if (aspect === "9:16") {
-      canvas.width = canvas.height = 144;
-      drawWide(ctx, story, engine.assets, stillTimeline(scene, story), 1, { x: 180, y: 232, h: 340 });
-      return;
-    }
-    // Any other shape shows the whole frame, staged as the player stages it.
-    canvas.width = 216;
-    canvas.height = Math.round(216 / ratioOf(aspect));
-    draw(ctx, story, engine.assets, { ...stillTimeline(scene, story), frame: FRAMES[aspect] }, 600);
+    const paint = () => {
+      if (aspect === "9:16") {
+        canvas.width = canvas.height = 144;
+        drawWide(ctx, story, engine.assets, stillTimeline(scene, story), 1, { x: 180, y: 232, h: 340 });
+        return;
+      }
+      // Any other shape shows the whole frame, staged as the player stages it.
+      canvas.width = 216;
+      canvas.height = Math.round(216 / ratioOf(aspect));
+      draw(ctx, story, engine.assets, { ...stillTimeline(scene, story), frame: FRAMES[aspect] }, 600);
+    };
+    paint();
+    return keepPainted(canvas, paint);
   }, [scene, story, tick, aspect]);
   return <canvas ref={ref} aria-hidden className="absolute inset-0 size-full" />;
 }

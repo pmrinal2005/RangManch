@@ -12,7 +12,8 @@ import { StoryMap } from "./StoryMap";
 export function WrapActions({ className }: { className?: string }) {
   const { mode, totalChapters, journey } = useApp();
   const [open, setOpen] = useState<"debrief" | "map" | "comic" | null>(null);
-  const map = totalChapters > 1 && Boolean(journey.forks[""]);
+  // A short creative story has one fork, which is still worth going back to. Drills are unchanged.
+  const map = (mode !== "drill" || totalChapters > 1) && Boolean(journey.forks[""]);
   const close = () => setOpen(null);
   const look = "!min-h-[52px] !flex-col !gap-0.5 !px-1 !text-tiny";
   return (
@@ -42,7 +43,8 @@ export function WrapCard() {
   return (
     <section aria-label="After the story" className="card p-4">
       <h3 className="mb-2 text-body font-bold">After the story</h3>
-      <WrapActions />
+      {/* Three buttons do not fit side by side in the narrow panel, so the last takes its own row. */}
+      <WrapActions className="!grid-flow-row grid-cols-2 [&>button:nth-of-type(3)]:col-span-2" />
     </section>
   );
 }

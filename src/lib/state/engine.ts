@@ -36,6 +36,7 @@ import { doodleEntity, placeDoodle, withDoodle } from "../story/doodle";
 import { WORDS } from "../story/words";
 import { cameraFor, moodOf } from "../story/mood";
 import { isFixtureId } from "@/fixtures/stories";
+import { LASTING } from "../render/lasting";
 import { forkOf, NO_JOURNEY, ratingOf, turnOf, type ChoiceKind, type Coop, type Decision, type Journey, type Rating } from "./journey";
 import { cleanName, FRAMES, rememberAspect, type AspectId, type Length } from "../format";
 import { loadStageFont, stageFont } from "../fonts";
@@ -709,7 +710,7 @@ export class StoryEngine {
     try {
       const canvas = document.createElement("canvas");
       canvas.width = canvas.height = 256;
-      const ctx = canvas.getContext("2d");
+      const ctx = canvas.getContext("2d", LASTING);
       if (!ctx) return true;
       drawAssetSquare(ctx, prepared, story.palette, { background: "#ffffff" });
       const png = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/png"));
@@ -1321,7 +1322,7 @@ export class StoryEngine {
       const canvas = document.createElement("canvas");
       canvas.width = 144;
       canvas.height = 96;
-      const ctx = canvas.getContext("2d");
+      const ctx = canvas.getContext("2d", LASTING);
       if (!ctx) return "";
       drawWide(ctx, story, this.assets, stillTimeline(scene, story), 1, { x: 180, y: 226, h: 330 });
       return canvas.toDataURL("image/webp", 0.8);
@@ -1442,6 +1443,7 @@ export class StoryEngine {
     this.patch({
       // A new choice here replaces whatever came after this point.
       decisions: [...decisions.filter((d) => d.code.length < code.length), entry],
+      sketched: this.state.sketched.filter((d) => d.code.length < code.length),
       journey: { ...journey, forks: { ...journey.forks, [code]: forkOf(this.story) }, taken: { ...journey.taken, [code + step]: { label, kind } } },
     });
   }
@@ -1655,7 +1657,9 @@ export class StoryEngine {
     const out = withDoodle(story, ids.map((id) => this.state.scenes[id]), asset, waiting.name);
     out.scenes.forEach((s, i) => this.localDoodles.set(s.id, { baseId: ids[i], asset, name: waiting.name, say: i === 0 }));
     this.learnScenes(out.scenes, out.story);
-    this.patch({ doodled: null });
+    const { book, chapter, coop, totalChapters, sketched } = this.state;
+    const mine = { code: codeOf(book.slice(0, chapter)), name: waiting.name, ...(coop ? { player: coop.players[turnOf(chapter, totalChapters)].name } : {}) };
+    this.patch({ doodled: null, sketched: [...sketched, mine] });
     return { story: out.story, ids: out.scenes.map((s) => s.id) };
   }
 
@@ -1710,7 +1714,10 @@ export class StoryEngine {
       book.push({ ...held, step, verdict: step ? verdictOfStep(step) : null });
     }
     this.pendingDoodle = null;
-    this.patch({ decisions: this.state.decisions.filter((d) => d.code.length < code.length), doodled: null });
+    // A short story has one chapter, and the one on stage is in the current language with its whole cast.
+    if (this.state.totalChapters === 1) book[0] = { ...book[0], story: this.story };
+    const before = <T extends { code: string }>(list: T[]) => list.filter((d) => d.code.length < code.length);
+    this.patch({ decisions: before(this.state.decisions), sketched: before(this.state.sketched), doodled: null });
     this.chooseAt = choose;
     this.stageChapter(book, code.length, "TO_SCENE");
     if (choose && this.chooseAt && this.state.slots.question === "ready") {
@@ -1720,7 +1727,7 @@ export class StoryEngine {
   }
 
   retryDrill() {
-    this.patch({ decisions: [] });
+    this.patch({ decisions: [], sketched: [] });
     this.watchAgain();
   }
 

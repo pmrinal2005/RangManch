@@ -34,12 +34,15 @@ export function ComicDialog({ onClose }: { onClose: () => void }) {
     }
     try {
       const out = await buildComic(data, kind, (done, total) => {
-        if (run.current === id) setStatus(done < total ? `Drawing panel ${done + 1} of ${total}…` : "Putting the pages together…");
+        // Closed, or the other format was picked: stop drawing panels nobody will see.
+        if (run.current !== id) throw new DOMException("replaced", "AbortError");
+        setStatus(done < total ? `Drawing panel ${done + 1} of ${total}…` : "Putting the pages together…");
       });
       if (run.current !== id) return;
       setMade({ file: new File([out.blob], out.name, { type: out.blob.type }), preview: URL.createObjectURL(out.preview) });
       setStatus("Your comic is ready.");
     } catch (e) {
+      if (run.current !== id) return;
       console.warn("[rangmanch] comic failed:", e);
       if (run.current === id) setStatus("The comic could not be made on this device. Try the other format.");
     }
@@ -51,6 +54,13 @@ export function ComicDialog({ onClose }: { onClose: () => void }) {
     return () => clearTimeout(id);
   }, [format, build]);
   useEffect(() => () => void (made && URL.revokeObjectURL(made.preview)), [made]);
+  // Closing the dialog abandons whatever is still being built.
+  useEffect(
+    () => () => {
+      run.current++;
+    },
+    [],
+  );
 
   const save = () => {
     if (!made) return;

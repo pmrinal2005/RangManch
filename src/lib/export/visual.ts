@@ -1,17 +1,18 @@
 /** Everything that needs a canvas: scene pictures, PDF pages, voices and the offline HTML book. */
 import { EXPORT_SIZE, FRAMES, ratioOf } from "../format";
 import { draw } from "../render/draw";
+import { LASTING, release } from "../render/lasting";
 import { layoutText, roundRect, wrapWords } from "../render/layout";
 import { loadStageFont, stageFont } from "../fonts";
 import { stillTimeline } from "../state/timeline";
 import { base64, pdf, wav } from "./binary";
 import type { Cue, ExportDoc, Part } from "./model";
 
-export function canvasOf(width: number, height: number) {
+export function canvasOf(width: number, height: number, settings?: CanvasRenderingContext2DSettings) {
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext("2d");
+  const ctx = canvas.getContext("2d", settings);
   if (!ctx) throw new Error("no canvas");
   return { canvas, ctx };
 }
@@ -30,7 +31,7 @@ export async function loadFonts(doc: ExportDoc): Promise<void> {
 
 /** One scene, finished and without captions. */
 export function stillOf(doc: ExportDoc, part: Part, width = EXPORT_SIZE[doc.aspect].w): HTMLCanvasElement {
-  const { canvas, ctx } = canvasOf(width, Math.round(width / ratioOf(doc.aspect)));
+  const { canvas, ctx } = canvasOf(width, Math.round(width / ratioOf(doc.aspect)), LASTING);
   const timeline = { ...stillTimeline(part.scene, doc.story), lang: doc.language, frame: FRAMES[doc.aspect], question: part.timeline.question, tone: part.timeline.tone };
   draw(ctx, doc.story, doc.assets, timeline, 600);
   return canvas;
@@ -70,7 +71,7 @@ export async function toPdf(doc: ExportDoc): Promise<Blob> {
   await loadFonts(doc);
   const font = stageFont(doc.language);
   const pages: { jpeg: Uint8Array; width: number; height: number }[] = [];
-  const { canvas, ctx } = canvasOf(PAGE.w, PAGE.h);
+  const { canvas, ctx } = canvasOf(PAGE.w, PAGE.h, LASTING);
   const wide = PAGE.w - PAGE.margin * 2;
   let y = 0;
   const clear = () => {
@@ -111,6 +112,7 @@ export async function toPdf(doc: ExportDoc): Promise<Blob> {
     ctx.clip();
     ctx.drawImage(still, x, y, width, height);
     ctx.restore();
+    release(still);
     y += height + 32;
   };
 
@@ -140,6 +142,7 @@ export async function toPdf(doc: ExportDoc): Promise<Blob> {
     }
   }
   if (y > PAGE.margin) await flush();
+  release(canvas);
   return pdf(pages, doc.title);
 }
 
@@ -200,7 +203,12 @@ export async function toHtml(doc: ExportDoc): Promise<string> {
   const fonts = await fontFaces(doc);
   const sections = doc.sections.map((section) => {
     const parts = section.parts.map((part) => {
-      const picture = part.id === "choice" ? "" : `<img alt="${esc(section.heading)}" src="${stillOf(doc, part, ratioOf(doc.aspect) >= 1 ? 960 : 540).toDataURL("image/jpeg", 0.86)}">`;
+      let picture = "";
+      if (part.id !== "choice") {
+        const still = stillOf(doc, part, ratioOf(doc.aspect) >= 1 ? 960 : 540);
+        picture = `<img alt="${esc(section.heading)}" src="${still.toDataURL("image/jpeg", 0.86)}">`;
+        release(still);
+      }
       const lines = part.cues.map((cue) => {
         const voice = voiceFile(cue);
         const audio = voice ? `<audio controls preload="none" src="data:${voice.mime};base64,${base64(voice.data)}"></audio>` : "";

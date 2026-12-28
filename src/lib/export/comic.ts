@@ -8,6 +8,7 @@ import { loadStageFont, stageFont } from "../fonts";
 import { FRAMES } from "../format";
 import { composePlaces } from "../render/compose";
 import { draw } from "../render/draw";
+import { LASTING, release } from "../render/lasting";
 import { layoutText } from "../render/layout";
 import { speakerOf } from "../story/cast";
 import type { ComicData } from "../state/engine";
@@ -41,7 +42,7 @@ function canvas(width: number, height: number) {
   const el = document.createElement("canvas");
   el.width = Math.round(width);
   el.height = Math.round(height);
-  const ctx = el.getContext("2d");
+  const ctx = el.getContext("2d", LASTING);
   if (!ctx) throw new Error("no canvas");
   return { el, ctx };
 }
@@ -106,6 +107,7 @@ function panel(story: Story, scene: Scene, assets: ComicData["assets"], width: n
     ribbon.lines.forEach((l, i) => ctx.fillText(l, W / 2, 15 + ribbon.lineHeight * (i + 0.5)));
   }
   ctx.drawImage(art.el, 0, ribbonH + wordsH, W, artH);
+  release(art.el);
   let y = ribbonH + 40;
   lines.forEach((l, i) => {
     if (l.voice.narrator) box(ctx, l.x, y, l.w, l.h, 8, "#ffe9a8", INK);
@@ -200,62 +202,70 @@ export async function buildComic(data: ComicData, format: ComicFormat, progress:
   }
   const width = format === "webtoon" ? 1080 : 560;
   const panels: HTMLCanvasElement[] = [];
-  for (const [i, j] of jobs.entries()) {
-    progress(i, jobs.length);
-    await breathe();
-    panels.push(panel(j.story, j.scene, data.assets, width, j.turn, j.question));
-  }
-  progress(jobs.length, jobs.length);
-  const slug = data.title.replace(/[\\/:*?"<>|\s]+/g, "-").slice(0, 60) || "story";
-
-  if (format === "webtoon") {
-    const parts = [banner(data, width), ...panels, footer(data, width)];
-    const gap = 26;
-    const height = parts.reduce((n, p) => n + p.height + gap, -gap);
-    // Phones refuse very large canvases, so a long strip is scaled to fit.
-    const k = Math.min(1, Math.sqrt(15_000_000 / (width * height)), 30_000 / height);
-    const { el, ctx } = canvas(width * k, height * k);
-    ctx.scale(k, k);
-    ctx.fillStyle = PAPER;
-    ctx.fillRect(0, 0, width, height);
-    let y = 0;
-    for (const p of parts) {
-      ctx.drawImage(p, 0, y);
-      y += p.height + gap;
+  // Every canvas made here is handed back at the end, finished or abandoned.
+  const scratch: HTMLCanvasElement[] = [];
+  const keep = (el: HTMLCanvasElement) => (scratch.push(el), el);
+  try {
+    for (const [i, j] of jobs.entries()) {
+      progress(i, jobs.length);
+      await breathe();
+      panels.push(keep(panel(j.story, j.scene, data.assets, width, j.turn, j.question)));
     }
-    const blob = await toBlob(el, "image/png");
-    return { blob, preview: blob, name: `${slug}-webtoon.png` };
-  }
+    progress(jobs.length, jobs.length);
+    const slug = data.title.replace(/[\\/:*?"<>|\s]+/g, "-").slice(0, 60) || "story";
 
-  // A4 at 150 dpi, two panels across.
-  const PW = 1240;
-  const PH = 1754;
-  const M = 40;
-  const pages: HTMLCanvasElement[] = [];
-  let page: ReturnType<typeof canvas>;
-  let y = 0;
-  const open = () => {
-    page = canvas(PW, PH);
-    page.ctx.fillStyle = PAPER;
-    page.ctx.fillRect(0, 0, PW, PH);
-    pages.push(page.el);
-    y = M;
-  };
-  open();
-  const head = banner(data, PW - M * 2);
-  page!.ctx.drawImage(head, M, y);
-  y += head.height + M;
-  const foot = footer(data, PW - M * 2);
-  const bottom = PH - M - foot.height - 16;
-  for (let i = 0; i < panels.length; i += 2) {
-    const row = panels.slice(i, i + 2);
-    const tall = Math.max(...row.map((p) => p.height));
-    if (y + tall > bottom && y > M) open();
-    const k = Math.min(1, (bottom - y) / tall);
-    row.forEach((p, n) => page.ctx.drawImage(p, M + n * (width + M), y, p.width * k, p.height * k));
-    y += tall * k + M;
+    if (format === "webtoon") {
+      const parts = [keep(banner(data, width)), ...panels, keep(footer(data, width))];
+      const gap = 26;
+      const height = parts.reduce((n, p) => n + p.height + gap, -gap);
+      // Phones refuse very large canvases, so a long strip is scaled to fit.
+      const k = Math.min(1, Math.sqrt(15_000_000 / (width * height)), 30_000 / height);
+      const { el, ctx } = canvas(width * k, height * k);
+      keep(el);
+      ctx.scale(k, k);
+      ctx.fillStyle = PAPER;
+      ctx.fillRect(0, 0, width, height);
+      let y = 0;
+      for (const p of parts) {
+        ctx.drawImage(p, 0, y);
+        y += p.height + gap;
+      }
+      const blob = await toBlob(el, "image/png");
+      return { blob, preview: blob, name: `${slug}-webtoon.png` };
+    }
+
+    // A4 at 150 dpi, two panels across.
+    const PW = 1240;
+    const PH = 1754;
+    const M = 40;
+    const pages: HTMLCanvasElement[] = [];
+    let page: ReturnType<typeof canvas>;
+    let y = 0;
+    const open = () => {
+      page = canvas(PW, PH);
+      page.ctx.fillStyle = PAPER;
+      page.ctx.fillRect(0, 0, PW, PH);
+      pages.push(keep(page.el));
+      y = M;
+    };
+    open();
+    const head = keep(banner(data, PW - M * 2));
+    page!.ctx.drawImage(head, M, y);
+    y += head.height + M;
+    const foot = keep(footer(data, PW - M * 2));
+    const bottom = PH - M - foot.height - 16;
+    for (let i = 0; i < panels.length; i += 2) {
+      const row = panels.slice(i, i + 2);
+      const tall = Math.max(...row.map((p) => p.height));
+      if (y + tall > bottom && y > M) open();
+      const k = Math.min(1, (bottom - y) / tall);
+      row.forEach((p, n) => page.ctx.drawImage(p, M + n * (width + M), y, p.width * k, p.height * k));
+      y += tall * k + M;
+    }
+    for (const p of pages) p.getContext("2d")!.drawImage(foot, M, PH - M - foot.height);
+    const jpegs = await Promise.all(pages.map(async (p) => ({ jpeg: new Uint8Array(await (await toBlob(p, "image/jpeg", 0.92)).arrayBuffer()), width: p.width, height: p.height })));
+    return { blob: pdf(jpegs, data.title), preview: await toBlob(pages[0], "image/jpeg", 0.85), name: `${slug}-comic.pdf` };
+  } finally {
+    release(...scratch);
   }
-  for (const p of pages) p.getContext("2d")!.drawImage(foot, M, PH - M - foot.height);
-  const jpegs = await Promise.all(pages.map(async (p) => ({ jpeg: new Uint8Array(await (await toBlob(p, "image/jpeg", 0.92)).arrayBuffer()), width: p.width, height: p.height })));
-  return { blob: pdf(jpegs, data.title), preview: await toBlob(pages[0], "image/jpeg", 0.85), name: `${slug}-comic.pdf` };
 }

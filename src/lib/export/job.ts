@@ -6,6 +6,7 @@ import { zip } from "./binary";
 import { buildDoc, fileName, type ExportDoc } from "./model";
 import { BOM, toJson, toMarkdown, toSrt, toText, toVtt } from "./text";
 import { recordVideo, videoExt } from "./video";
+import { release } from "../render/lasting";
 import { jpegOf, loadFonts, pictured, stillOf, toHtml, toPdf, voiceFile } from "./visual";
 
 export const FORMATS = [
@@ -59,7 +60,11 @@ async function bundle(doc: ExportDoc): Promise<Blob> {
     { name: "storybook.html", data: await toHtml(doc) },
   ];
   await loadFonts(doc);
-  for (const part of pictured(doc)) files.push({ name: `images/${part.key}.jpg`, data: await jpegOf(stillOf(doc, part)) });
+  for (const part of pictured(doc)) {
+    const still = stillOf(doc, part);
+    files.push({ name: `images/${part.key}.jpg`, data: await jpegOf(still) });
+    release(still);
+  }
   let n = 0;
   for (const part of doc.parts) {
     for (const cue of part.cues) {

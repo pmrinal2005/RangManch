@@ -21,6 +21,15 @@ export interface Decision {
   player?: string;
 }
 
+/** A drawing added on this device, without asking the writer for a new ending. */
+export interface Sketched {
+  /** The road that led to the fork where it was drawn. */
+  code: string;
+  /** Empty when the listener did not name it. */
+  name: string;
+  player?: string;
+}
+
 export interface Fork {
   question: string;
   safe: string;

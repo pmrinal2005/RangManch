@@ -3,7 +3,8 @@ import { RotateCcw } from "lucide-react";
 import { engine, useApp } from "@/lib/state/engine";
 import { readiness, type Rating } from "@/lib/state/journey";
 import { speakerOf } from "@/lib/story/cast";
-import { MOOD_LABEL, moodOf, type Mood } from "@/lib/story/mood";
+import { moodLabel, moodOf, type Mood } from "@/lib/story/mood";
+import { WORDS } from "@/lib/story/words";
 import { S } from "@/lib/strings";
 import { Button } from "../common/Button";
 import { Dialog } from "../common/Dialog";
@@ -88,7 +89,7 @@ function SafetyDebrief({ onClose }: { onClose: () => void }) {
 }
 
 function Commentary({ onClose, onMap }: { onClose: () => void; onMap?: () => void }) {
-  const { decisions, story, mode, scenes, slotScene, book, chapter, totalChapters, answer } = useApp();
+  const { decisions, sketched, story, mode, scenes, slotScene, book, chapter, totalChapters, answer, translating } = useApp();
   if (!story) return null;
   const roads = totalChapters > 1 ? [...book.slice(0, chapter).map((c) => c.slotScene), slotScene] : [slotScene];
   const verdict = answer && answer.verdict !== "unclear" ? answer.verdict : undefined;
@@ -103,6 +104,15 @@ function Commentary({ onClose, onMap }: { onClose: () => void; onMap?: () => voi
   }
   const last = decisions[decisions.length - 1];
   const verb = { choice: "chose", twist: "added your own twist", drawing: "drew" } as const;
+  // Choices and on-device drawings, chapter by chapter, each choice before what was drawn after it.
+  const steps = [
+    ...decisions.map((d) => ({ key: d.code + d.step, code: d.code, player: d.player, verb: verb[d.kind], lang: d.lang, label: d.label })),
+    ...sketched.map((d, i) => ({ key: `sketch-${i}`, code: d.code, player: d.player, verb: verb.drawing, lang: story.language, label: d.name || WORDS[story.language].thing })),
+  ].sort((a, b) => a.code.length - b.code.length);
+  const goBack = () => {
+    onClose();
+    engine.replayFrom(last.code, true);
+  };
   return (
     <Dialog
       open
@@ -125,12 +135,12 @@ function Commentary({ onClose, onMap }: { onClose: () => void; onMap?: () => voi
       <div className="grid gap-4">
         <section>
           <h3 className="mb-2 text-body font-extrabold">Where you steered it</h3>
-          {decisions.length ? (
+          {steps.length ? (
             <ol className="grid gap-2">
-              {decisions.map((d) => (
-                <li key={d.code + d.step} className="rounded-card bg-surface-2 p-3">
+              {steps.map((d) => (
+                <li key={d.key} className="rounded-card bg-surface-2 p-3">
                   <p className="text-meta font-bold text-text-2">
-                    Chapter {d.code.length + 1}: {d.player ?? "you"} {verb[d.kind]}
+                    Chapter {d.code.length + 1}: {d.player ?? "you"} {d.verb}
                   </p>
                   <p lang={d.lang} dir="auto" className="text-body font-bold !leading-[1.7]">
                     {d.label}
@@ -144,7 +154,9 @@ function Commentary({ onClose, onMap }: { onClose: () => void; onMap?: () => voi
         </section>
         <section>
           <h3 className="mb-1 text-body font-extrabold">The mood arc</h3>
-          <p className="text-body">{arc.map((m) => MOOD_LABEL[m]).join(" → ")}</p>
+          <p lang={story.language} className="text-body !leading-[1.7]">
+            {arc.map((m) => moodLabel(m, story.language)).join(" → ")}
+          </p>
         </section>
         <section>
           <h3 className="mb-2 text-body font-extrabold">The cast</h3>
@@ -161,13 +173,13 @@ function Commentary({ onClose, onMap }: { onClose: () => void; onMap?: () => voi
           </ul>
         </section>
         {last && (
-          <p className="rounded-card border border-focus p-3 text-body">
+          <button type="button" disabled={!engine.canReplay || Boolean(translating)} onClick={goBack} className="press rounded-card border border-focus p-3 text-left text-body hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-60">
             Psst… what if you had gone with{" "}
             <span lang={last.lang} className="font-bold">
               “{last.other}”
             </span>
             ?
-          </p>
+          </button>
         )}
       </div>
     </Dialog>

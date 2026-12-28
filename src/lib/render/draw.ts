@@ -1,6 +1,8 @@
 import type { Entity, Emotion, Palette, Placement, Story } from "../contracts";
+import { FRAMES, type Frame } from "../format";
+import { composePlaces } from "./compose";
 import { assetBox, envelopeAt, lineAt, PRESENT, type TimedLine, type Timeline } from "../state/timeline";
-import { backdropLayer, drawRain, H, W } from "./backdrops";
+import { backdropLayer, drawRain, H, paintScenery, W } from "./backdrops";
 import { layoutText, roundRect } from "./layout";
 import {
   applyMotion,
@@ -250,7 +252,7 @@ function drawPlacement(ctx: Ctx, story: Story, assets: AssetMap, tl: Timeline, t
   let y = place.y;
   if (place.enter !== "none" && !still) {
     const k = easeOut(tMs / 1000);
-    x += (place.enter === "left" ? -1 : 1) * 240 * (1 - k);
+    x += (place.enter === "left" ? -1 : 1) * (240 + Math.max(0, (tl.frame?.w ?? W) - W) / 2) * (1 - k);
     y -= Math.abs(Math.sin(k * Math.PI * 3)) * 9 * (1 - k);
   }
   const since = arrival === undefined ? -1 : tMs - arrival;
@@ -307,28 +309,34 @@ function headOf(story: Story, assets: AssetMap, place: Placement): { x: number; 
   const a = id ? assets[id]?.asset : undefined;
   return { x: place.x + place.travel * 0.5, y: place.y - (a ? a.h * place.scale : 120) };
 }
+const frameOf = (tl: Timeline): Frame => tl.frame ?? FRAMES["9:16"];
+
 function cameraAt(story: Story, assets: AssetMap, tl: Timeline, tMs: number): Camera {
+  const frame = frameOf(tl);
+  const tall = frame.id === "9:16";
+  const lift = tall ? LIFT : 0;
+  const middle = frame.top + frame.h / 2;
   const target = tl.question?.asker ?? tl.scene.focus;
   const place = tl.scene.place.find((p) => p.ref === target);
-  if (tl.prelude) return { cx: W / 2, cy: H / 2, zoom: 1 };
-  if (!place) return { cx: W / 2, cy: H / 2 + LIFT, zoom: 1 };
+  if (tl.prelude) return { cx: W / 2, cy: middle - lift, zoom: 1 };
+  if (!place) return { cx: W / 2, cy: middle, zoom: 1 };
   const k = tl.reduced ? 1 : easeInOut(tMs / 1700);
-  const zoom = 1 + (tl.question ? 0.2 : 0.09) * k;
+  // Other frames are already filled, so the camera barely pushes in and nobody is trimmed.
+  const zoom = 1 + (tl.question ? (tall ? 0.2 : 0.05) : tall ? 0.09 : 0.03) * k;
   const head = headOf(story, assets, place);
-  const halfW = W / 2 / zoom;
-  const halfH = H / 2 / zoom;
-  const clampTo = (v: number, half: number, size: number) => Math.min(size - half, Math.max(half, v));
+  const halfW = frame.w / 2 / zoom;
+  const halfH = frame.h / 2 / zoom;
+  const clampTo = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+  const acrossX = clampTo(W / 2 + (head.x - W / 2) * k, W / 2 - frame.w / 2 + halfW, W / 2 + frame.w / 2 - halfW);
   if (tl.question) {
     // Keep the asker's face between the bubble above and the answer dock below.
-    const from = H / 2 + LIFT;
-    const to = Math.min(H + LIFT - halfH, Math.max(halfH, head.y + 90));
-    return { zoom, cx: clampTo(W / 2 + (head.x - W / 2) * k, halfW, W), cy: from + (to - from) * k };
+    const to = tall ? Math.min(H + LIFT - halfH, Math.max(halfH, head.y + 90)) : clampTo(head.y + frame.h * 0.1, frame.top + halfH, frame.top + frame.h - halfH);
+    return { zoom, cx: acrossX, cy: middle + (to - middle) * k };
   }
-  return {
-    zoom,
-    cx: clampTo(W / 2 + (head.x - W / 2) * k, halfW, W),
-    cy: clampTo(H / 2 + (head.y + 70 - H / 2) * k * 0.7, halfH, H) + LIFT,
-  };
+  const cy = tall
+    ? clampTo(H / 2 + (head.y + 70 - H / 2) * k * 0.7, halfH, H - halfH) + LIFT
+    : clampTo(middle + (head.y + 70 - middle) * k * 0.5, frame.top + halfH, frame.top + frame.h - halfH);
+  return { zoom, cx: acrossX, cy };
 }
 
 /**
@@ -349,7 +357,12 @@ export function fitCaption(ctx: Ctx, text: string, family: string, wanted: numbe
 function drawCaption(ctx: Ctx, story: Story, assets: AssetMap, tl: Timeline, tMs: number, cam: Camera, line: TimedLine) {
   const p = story.palette;
   const padX = 14;
-  const maxText = W - SAFE_X * 2 - padX * 2;
+  const frame = frameOf(tl);
+  const tall = frame.id === "9:16";
+  const safeX = tall ? SAFE_X : Math.min(32, frame.w * 0.08);
+  const safeBottom = tall ? SAFE_BOTTOM : frame.h * 0.93;
+  const safeTop = tall ? SAFE_TOP : Math.min(SAFE_TOP, frame.h * 0.06);
+  const maxText = (tall ? W - SAFE_X * 2 : Math.min(560, frame.w * 0.84)) - padX * 2;
   const { size, font, block } = fitCaption(ctx, line.text, tl.font, tl.captionSize ?? CAPTION_SIZE, maxText);
   const speaker = story.entities.find((c) => c.id === line.who);
   const place = tl.scene.place.find((q) => q.ref === line.who);
@@ -358,14 +371,20 @@ function drawCaption(ctx: Ctx, story: Story, assets: AssetMap, tl: Timeline, tMs
   const alpha = clamp01((tMs - line.startMs) / 160);
   ctx.save();
   ctx.globalAlpha = alpha;
-  let x = (W - w) / 2;
-  let y = SAFE_BOTTOM - h;
-  if (speaker && place) {
+  let x = (frame.w - w) / 2;
+  let y = safeBottom - h;
+  // In a short picture a long line may not fit above the head. It then sits at the foot, without a tail.
+  let bubble = Boolean(speaker && place);
+  if (bubble && !tall && place) {
+    const hy = (headOf(story, assets, place).y - cam.cy) * cam.zoom + frame.h / 2;
+    if (safeTop + 14 + h > hy + 24) bubble = false;
+  }
+  if (bubble && place) {
     const head = headOf(story, assets, place);
-    const hx = (head.x - cam.cx) * cam.zoom + W / 2;
-    const hy = (head.y - cam.cy) * cam.zoom + H / 2;
-    x = Math.min(W - SAFE_X - w, Math.max(SAFE_X, hx - w / 2));
-    y = Math.max(SAFE_TOP + 14, Math.min(hy - h - 26, H * 0.34 - h * 0.5));
+    const hx = (head.x - cam.cx) * cam.zoom + frame.w / 2;
+    const hy = (head.y - cam.cy) * cam.zoom + frame.h / 2;
+    x = Math.min(frame.w - safeX - w, Math.max(safeX, hx - w / 2));
+    y = Math.max(safeTop + 14, Math.min(hy - h - 26, frame.h * 0.34 - h * 0.5));
     // tail
     const tx = Math.min(x + w - 26, Math.max(x + 26, hx));
     const tipY = Math.min(y + h + 20, Math.max(y + h + 10, hy - 4));
@@ -387,10 +406,10 @@ function drawCaption(ctx: Ctx, story: Story, assets: AssetMap, tl: Timeline, tMs
   ctx.strokeStyle = p.ink;
   ctx.lineWidth = 3;
   ctx.stroke();
-  if (speaker && place) {
+  if (bubble && place) {
     // hide the seam between bubble and tail
     const head = headOf(story, assets, place);
-    const hx = (head.x - cam.cx) * cam.zoom + W / 2;
+    const hx = (head.x - cam.cx) * cam.zoom + frame.w / 2;
     const tx = Math.min(x + w - 26, Math.max(x + 26, hx));
     ctx.fillStyle = p.light;
     ctx.fillRect(tx - 9, y + h - 6, 18, 6.5);
@@ -421,7 +440,10 @@ function drawPrelude(ctx: Ctx, tl: Timeline, tMs: number) {
   if (!pre?.title) return;
   const size = 32;
   const font = `700 ${size}px ${tl.font}`;
-  const block = layoutText(ctx, pre.title, font, size, W - 120, 1.4);
+  const frame = frameOf(tl);
+  const mid = frame.w / 2;
+  const titleTop = Math.round(frame.h * 0.1625);
+  const block = layoutText(ctx, pre.title, font, size, Math.min(560, frame.w - 120), 1.4);
   const k = tl.reduced ? 1 : clamp01((tMs - pre.titleAt) / 1100);
   const fade = clamp01((tMs - pre.titleAt - (tl.reduced ? 0 : 700)) / 450);
   ctx.save();
@@ -432,29 +454,29 @@ function drawPrelude(ctx: Ctx, tl: Timeline, tMs: number) {
   ctx.strokeStyle = "#ffd9a8";
   ctx.fillStyle = "#fff3df";
   block.lines.forEach((l, i) => {
-    const y = 104 + block.lineHeight * (i + 0.5);
+    const y = titleTop + block.lineHeight * (i + 0.5);
     if (fade < 1 && !tl.reduced) {
       ctx.setLineDash([k * 130, 130]);
-      ctx.strokeText(l, W / 2, y);
+      ctx.strokeText(l, mid, y);
       ctx.setLineDash([]);
     }
     ctx.globalAlpha = fade;
-    ctx.fillText(l, W / 2, y);
+    ctx.fillText(l, mid, y);
     ctx.globalAlpha = 1;
   });
   if (pre.brief) {
     const b = easeOut((tMs - pre.briefAt) / 600);
     const bf = `500 17px ${tl.font}`;
-    const text = layoutText(ctx, pre.brief, bf, 17, W - 124);
+    const text = layoutText(ctx, pre.brief, bf, 17, Math.min(520, frame.w - 124));
     ctx.font = bf;
     ctx.globalAlpha = b;
     ctx.fillStyle = "#e6d6cf";
-    text.lines.slice(0, 6).forEach((l, i) => ctx.fillText(l, W / 2, 124 + block.height + text.lineHeight * i + (tl.reduced ? 0 : (1 - b) * 10)));
+    text.lines.slice(0, 6).forEach((l, i) => ctx.fillText(l, mid, titleTop + 20 + block.height + text.lineHeight * i + (tl.reduced ? 0 : (1 - b) * 10)));
   }
   ctx.restore();
 }
 
-function drawConfetti(ctx: Ctx, sinceMs: number) {
+function drawConfetti(ctx: Ctx, sinceMs: number, frame: Frame) {
   const k = sinceMs / 1150;
   if (k <= 0 || k >= 1) return;
   const colours = ["#ff8a3d", "#ffc27d", "#ffe3bd", "#f5b942"];
@@ -462,8 +484,8 @@ function drawConfetti(ctx: Ctx, sinceMs: number) {
   for (let i = 0; i < 34; i++) {
     const a = ((i * 137.5) % 360) * (Math.PI / 180);
     const v = 90 + ((i * 53) % 120);
-    const x = 180 + Math.cos(a) * v * easeOut(k) * 1.25;
-    const y = 270 + Math.sin(a) * v * easeOut(k) + 210 * k * k;
+    const x = frame.w / 2 + Math.cos(a) * v * easeOut(k) * 1.25;
+    const y = (frame.h * 270) / H + Math.sin(a) * v * easeOut(k) + 210 * k * k;
     ctx.globalAlpha = 0.85 * (1 - k);
     ctx.fillStyle = colours[i % 4];
     ctx.save();
@@ -475,9 +497,13 @@ function drawConfetti(ctx: Ctx, sinceMs: number) {
   ctx.restore();
 }
 
-export function draw(ctx: Ctx, story: Story, assets: AssetMap, timeline: Timeline, tMs: number) {
+export function draw(ctx: Ctx, story: Story, assets: AssetMap, source: Timeline, tMs: number) {
+  const frame = frameOf(source);
+  const tall = frame.id === "9:16";
+  // Everything below reads the scene as staged for this frame.
+  const timeline = tall ? source : { ...source, scene: { ...source.scene, place: composePlaces(source.scene.place, story, assets, frame) } };
   const { scene } = timeline;
-  const k = ctx.canvas.width / W;
+  const k = ctx.canvas.width / frame.w;
   const p = story.palette;
   const cam = cameraAt(story, assets, timeline, tMs);
   const line = lineAt(timeline, tMs);
@@ -488,16 +514,20 @@ export function draw(ctx: Ctx, story: Story, assets: AssetMap, timeline: Timelin
   ctx.lineCap = "round";
 
   const world = () => {
-    ctx.translate(W / 2, H / 2);
+    ctx.translate(frame.w / 2, frame.h / 2);
     ctx.scale(cam.zoom, cam.zoom);
     ctx.translate(-cam.cx, -cam.cy);
   };
   ctx.save();
   world();
-  const layer = backdropLayer(scene.backdrop, p, ctx.canvas.width * 1.1);
-  if (!timeline.prelude) ctx.drawImage(layer, 0, layer.height - 3, layer.width, 2, 0, H - 2, W, LIFT + 6);
-  ctx.drawImage(layer, 0, 0, W, H);
-  if (scene.backdrop === "rain") drawRain(ctx, timeline.reduced ? 0 : tMs, p);
+  if (tall) {
+    const layer = backdropLayer(scene.backdrop, p, ctx.canvas.width * 1.1);
+    if (!timeline.prelude) ctx.drawImage(layer, 0, layer.height - 3, layer.width, 2, 0, H - 2, W, LIFT + 6);
+    ctx.drawImage(layer, 0, 0, W, H);
+    if (scene.backdrop === "rain") drawRain(ctx, timeline.reduced ? 0 : tMs, p);
+  } else {
+    paintScenery(ctx, scene.backdrop, p, W / 2 - frame.w / 2, frame.w, frame.top, k * 1.1, timeline.reduced ? 0 : tMs);
+  }
   const places = [...scene.place].sort((a, b) => a.z - b.z);
   const asker = timeline.question?.asker;
   for (const place of places) if (place.ref !== asker) drawPlacement(ctx, story, assets, timeline, tMs, place, line);
@@ -506,7 +536,7 @@ export function draw(ctx: Ctx, story: Story, assets: AssetMap, timeline: Timelin
   if (asker) {
     // The house lights go down on everyone but the asker.
     ctx.fillStyle = `rgba(8,5,14,${0.25 * (timeline.reduced ? 1 : clamp01(tMs / 500))})`;
-    ctx.fillRect(0, 0, W, H);
+    ctx.fillRect(0, 0, frame.w, frame.h);
     const place = places.find((q) => q.ref === asker);
     if (place) {
       ctx.save();
@@ -517,22 +547,23 @@ export function draw(ctx: Ctx, story: Story, assets: AssetMap, timeline: Timelin
   }
   if (timeline.tone === "safe") {
     const sweep = timeline.reduced ? 0.5 : easeInOut(tMs / 1600);
-    const g = ctx.createRadialGradient(W * sweep, 60, 20, W * sweep, 60, 420);
+    const reach = Math.max(420, frame.w * 1.1);
+    const g = ctx.createRadialGradient(frame.w * sweep, 60, 20, frame.w * sweep, 60, reach);
     g.addColorStop(0, "rgba(255,190,110,0.30)");
     g.addColorStop(1, "rgba(255,190,110,0)");
     ctx.fillStyle = g;
-    ctx.fillRect(0, 0, W, H);
+    ctx.fillRect(0, 0, frame.w, frame.h);
   } else if (timeline.tone === "unsafe") {
     ctx.fillStyle = `rgba(60,90,150,${0.13 * (timeline.reduced ? 1 : clamp01(tMs / 900))})`;
-    ctx.fillRect(0, 0, W, H);
+    ctx.fillRect(0, 0, frame.w, frame.h);
   }
   if (timeline.prelude) drawPrelude(ctx, timeline, tMs);
   if (timeline.question?.thinkingFrom !== undefined && asker) {
     const place = places.find((q) => q.ref === asker);
     if (place) {
       const head = headOf(story, assets, place);
-      const hx = (head.x - cam.cx) * cam.zoom + W / 2;
-      const hy = (head.y - cam.cy) * cam.zoom + H / 2 - 24;
+      const hx = (head.x - cam.cx) * cam.zoom + frame.w / 2;
+      const hy = (head.y - cam.cy) * cam.zoom + frame.h / 2 - 24;
       roundRect(ctx, hx - 34, hy - 18, 68, 32, 16);
       ctx.fillStyle = p.light;
       ctx.fill();
@@ -549,7 +580,7 @@ export function draw(ctx: Ctx, story: Story, assets: AssetMap, timeline: Timelin
     }
   }
   if (line && timeline.captions) drawCaption(ctx, story, assets, timeline, tMs, cam, line);
-  if (timeline.confettiFrom !== undefined && !timeline.reduced) drawConfetti(ctx, tMs - timeline.confettiFrom);
+  if (timeline.confettiFrom !== undefined && !timeline.reduced) drawConfetti(ctx, tMs - timeline.confettiFrom, frame);
 }
 
 /** One drawing alone in a square. Used by cast chips, the queue and the hero check. */

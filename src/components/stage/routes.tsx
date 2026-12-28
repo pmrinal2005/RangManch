@@ -6,6 +6,7 @@ import { audioUrl } from "@/fixtures/stories";
 import { engine, useApp } from "@/lib/state/engine";
 import { S } from "@/lib/strings";
 import { Missing } from "../common/Missing";
+import { ProjectSetup } from "../setup/ProjectSetup";
 import { StageScreen } from "./StageScreen";
 
 /** /story/new. The story starts on Home; opened cold, there is nothing to show here. */
@@ -21,10 +22,25 @@ export function LiveStage() {
 
 /** /showcase/[slug]. Bundled with the app: no API calls. */
 export function ShowcaseStage({ slug }: { slug: string }) {
-  useEffect(() => {
-    const s = findShowcase(slug);
-    if (s) void engine.openShowcase(s, (line, lang) => audioUrl(s.id, lang, line));
-  }, [slug]);
+  const router = useRouter();
+  const [ready, setReady] = useState<string | null>(null);
+  const s = findShowcase(slug);
+  // The viewer picks a screen first. The stage opens in that shape.
+  if (s && ready !== slug)
+    return (
+      <div className="min-h-dvh">
+        <ProjectSetup
+          kind="showcase"
+          subtitle={s.title}
+          onStart={({ aspect }) => {
+            setReady(slug);
+            void engine.player.unlock();
+            void engine.openShowcase(s, (line, lang) => audioUrl(s.id, lang, line), aspect);
+          }}
+          onCancel={() => router.push("/")}
+        />
+      </div>
+    );
   return <StageScreen />;
 }
 

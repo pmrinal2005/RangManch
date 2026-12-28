@@ -384,3 +384,70 @@ export function drawRain(ctx: Ctx, tMs: number, palette: Palette) {
   ctx.stroke();
   ctx.restore();
 }
+
+/** The theatre painted natively at any width: the curtains belong at the edges, so it cannot be tiled. */
+function paintWideStage(ctx: Ctx, left: number, width: number) {
+  const right = left + width;
+  ctx.fillStyle = "#1a141f";
+  ctx.fillRect(left, 0, width, H);
+  ctx.fillStyle = "#251b2c";
+  ctx.fillRect(left + 40, 40, width - 80, 400);
+  ctx.fillStyle = "#4a3040";
+  ctx.fillRect(left, 440, width, H - 440);
+  ctx.strokeStyle = "#392432";
+  ctx.lineWidth = 2;
+  for (let i = -10; i <= 10; i++) {
+    ctx.beginPath();
+    ctx.moveTo(180 + i * 40, 440);
+    ctx.lineTo(180 + i * 82, H);
+    ctx.stroke();
+  }
+  const cone = ctx.createLinearGradient(0, 0, 0, 520);
+  cone.addColorStop(0, "rgba(255,214,150,0.34)");
+  cone.addColorStop(1, "rgba(255,214,150,0.05)");
+  ctx.fillStyle = cone;
+  ctx.fill(new Path2D("M150 0H210L332 505H28Z"));
+  ctx.save();
+  ctx.translate(180, 505);
+  ctx.scale(1, 0.28);
+  const pool = ctx.createRadialGradient(0, 0, 10, 0, 0, width * 0.34);
+  pool.addColorStop(0, "rgba(255,222,170,0.62)");
+  pool.addColorStop(1, "rgba(255,190,110,0)");
+  ctx.fillStyle = pool;
+  ctx.beginPath();
+  ctx.arc(0, 0, width * 0.34, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  for (const dir of [1, -1] as const) {
+    const x = dir === 1 ? left : right;
+    const c = (n: number) => x + dir * n;
+    poly(ctx, `M${c(0)} 0H${c(62)}C${c(50)} 160 ${c(56)} 330 ${c(38)} ${H}H${c(0)}Z`, "#8f2f3f");
+    for (const n of [14, 30, 45]) poly(ctx, `M${c(n)} 0C${c(n - 5)} 180 ${c(n)} 330 ${c(n * 0.66)} ${H}`, null, "#6d2130", 4);
+  }
+}
+
+/**
+ * Scenery for a frame wider than the tall stage: the middle is the original
+ * painting and it is mirrored outwards, so the street or the hills carry on.
+ * `frameTop` places the stage theatre's valance at the top of the picture.
+ */
+export function paintScenery(ctx: Ctx, kind: Backdrop, palette: Palette, left: number, width: number, frameTop: number, pxPerUnit: number, rainMs: number) {
+  if (kind === "stage") {
+    paintWideStage(ctx, left, width);
+    for (let x = left; x < left + width; x += 60) poly(ctx, `M${x} ${frameTop - 40}h60v66q-30 24 -60 0Z`, "#a33a4b", "#6d2130", 3);
+    return;
+  }
+  const layer = backdropLayer(kind, palette, W * pxPerUnit);
+  for (let i = Math.floor(left / W); i <= Math.floor((left + width) / W); i++) {
+    ctx.save();
+    ctx.translate(i * W, 0);
+    if (i % 2) {
+      ctx.translate(W, 0);
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(layer, 0, 0, W + 0.6, H);
+    ctx.drawImage(layer, 0, layer.height - 3, layer.width, 2, 0, H - 2, W + 0.6, 50);
+    if (kind === "rain") drawRain(ctx, rainMs, palette);
+    ctx.restore();
+  }
+}

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isAspect, isLength, LENGTH_PLAN } from "@/lib/format";
 import { LANG_CODES, type BriefResponse, type Lang } from "@/lib/contracts";
 import { POST as sample } from "@/server/sample/brief";
 import { formBody, Invalid, route } from "@/server/route";
@@ -64,8 +65,18 @@ export function POST(req: Request) {
 
     const remainingStories = await reserveStory(r, key.own);
     const storyId = newStoryId();
-    const session: Session = { mode: "open", idea, language, title: head.title.slice(0, 80), brief: head.brief.slice(0, 240) };
+    const aspect = form.get("aspect");
+    const length = form.get("length");
+    const session: Session = {
+      mode: "open",
+      idea,
+      language,
+      title: head.title.slice(0, 80),
+      brief: head.brief.slice(0, 240),
+      aspect: isAspect(aspect) ? aspect : "9:16",
+      length: isLength(length) ? length : "short",
+    };
     await createSession(storyId, session);
-    return Response.json({ status: "ok", storyId, language, title: session.title, brief: session.brief, remainingStories, sample: false } satisfies Body);
+    return Response.json({ status: "ok", storyId, language, title: session.title, brief: session.brief, remainingStories, sample: false, chapters: LENGTH_PLAN[session.length!].chapters } satisfies Body);
   }, { creates: true });
 }

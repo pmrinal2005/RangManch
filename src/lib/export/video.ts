@@ -1,6 +1,7 @@
 /** Plays the finished story onto a canvas of its own and records it. Real time, in the browser. */
 import { draw } from "../render/draw";
 import { clearLayoutCache } from "../render/layout";
+import { EXPORT_SIZE } from "../format";
 import type { ExportDoc } from "./model";
 import { canvasOf, drawChoice, loadFonts } from "./visual";
 
@@ -32,13 +33,13 @@ export async function recordVideo(doc: ExportDoc, audio: AudioContext, signal: A
     clearLayoutCache();
     await audio.resume().catch(() => undefined);
     signal.throwIfAborted();
-    const { canvas, ctx } = canvasOf(720, 1280);
+    const { canvas, ctx } = canvasOf(EXPORT_SIZE[doc.aspect].w, EXPORT_SIZE[doc.aspect].h);
     const frame = (t: number) => {
       const part = doc.parts.findLast((p) => t >= p.startMs) ?? doc.parts[0];
       const local = t - part.startMs;
       if (part.id === "choice") {
         draw(ctx, doc.story, doc.assets, { ...part.timeline, captions: false }, part.durationMs);
-        drawChoice(ctx, doc);
+        drawChoice(ctx, doc, part.cues[0].text);
         return;
       }
       const last = part === doc.parts[doc.parts.length - 1];

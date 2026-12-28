@@ -1,7 +1,8 @@
 "use client";
 import { useSyncExternalStore } from "react";
 import { z } from "zod";
-import { AssetSchema, checkAssetRefs, checkSceneRefs, checkStoryRefs, LangSchema, SceneSchema, StorySchema } from "../contracts";
+import { ASPECT_IDS, LENGTHS } from "../format";
+import { AssetSchema, checkAssetRefs, checkSceneRefs, checkStoryRefs, LangSchema, SceneSchema, StorySchema, VerdictSchema } from "../contracts";
 
 /**
  * Finished stories, kept in IndexedDB on this device only.
@@ -22,7 +23,13 @@ const RecordSchema = z.object({
   story: StorySchema,
   scenes: z.array(SceneSchema).min(4).max(4),
   endings: z.object({ safe: z.array(SceneSchema).length(2).optional(), unsafe: z.array(SceneSchema).length(2).optional() }),
-  assets: z.array(AssetSchema).max(12),
+  assets: z.array(AssetSchema).max(30),
+  /* Project setup. Stories saved before it existed have none of these. */
+  name: z.string().max(80).optional(),
+  aspect: z.enum(ASPECT_IDS).optional(),
+  length: z.enum(LENGTHS).optional(),
+  /** Longer stories: the chapters before the last one, which is `story` and `scenes`. */
+  earlier: z.array(z.object({ code: z.string().max(4), story: StorySchema, scenes: z.array(SceneSchema).length(4), verdict: VerdictSchema })).max(3).optional(),
 });
 export type RecentRecord = z.infer<typeof RecordSchema> & { audio: Record<string, ArrayBuffer> };
 
@@ -91,7 +98,7 @@ export async function saveRecent(record: RecentRecord, thumb: string): Promise<v
     const tx = db.transaction([FULL, META], "readwrite");
     const done = finished(tx);
     tx.objectStore(FULL).put({ ...clean, audio });
-    const meta: RecentMeta = { id: clean.id, title: clean.story.title, language: clean.story.language, savedAt: clean.savedAt, thumb };
+    const meta: RecentMeta = { id: clean.id, title: clean.name ?? clean.story.title, language: clean.story.language, savedAt: clean.savedAt, thumb };
     tx.objectStore(META).put(meta);
     // Only the newest ten stay.
     const all = await ask(tx.objectStore(META).getAll() as IDBRequest<RecentMeta[]>);
@@ -117,6 +124,7 @@ export async function loadRecent(id: string): Promise<RecentRecord | null> {
     const { story, scenes, endings, assets } = parsed.data;
     const all = [...scenes, ...(endings.safe ?? []), ...(endings.unsafe ?? [])];
     const bad = [...checkStoryRefs(story), ...all.flatMap((s) => checkSceneRefs(story, s)), ...assets.flatMap(checkAssetRefs)];
+    for (const c of parsed.data.earlier ?? []) bad.push(...checkStoryRefs(c.story), ...c.scenes.flatMap((s) => checkSceneRefs(c.story, s)));
     if (bad.length) return null;
     const audio: Record<string, ArrayBuffer> = {};
     for (const [k, v] of Object.entries((raw?.audio ?? {}) as Record<string, unknown>)) if (v instanceof ArrayBuffer) audio[k] = v;
@@ -143,6 +151,51 @@ export const deleteRecent = (id: string) =>
     tx.objectStore(FULL).delete(id);
     tx.objectStore(META).delete(id);
   });
+/** Renames a saved story or changes its canvas, without touching its place in the list. A null name goes back to the story's title. */
+export async function updateRecent(id: string, change: { name?: string | null; aspect?: (typeof ASPECT_IDS)[number] }): Promise<void> {
+  try {
+    const db = await open();
+    const tx = db.transaction([FULL, META], "readwrite");
+    const done = finished(tx);
+    const full = await ask(tx.objectStore(FULL).get(id) as IDBRequest<(Omit<RecentRecord, "name"> & { name?: string }) | undefined>);
+    const meta = await ask(tx.objectStore(META).get(id) as IDBRequest<RecentMeta | undefined>);
+    if (full && meta) {
+      if (change.name !== undefined) {
+        if (change.name) full.name = change.name;
+        else delete full.name;
+        meta.title = change.name ?? full.story.title;
+      }
+      if (change.aspect) full.aspect = change.aspect;
+      tx.objectStore(FULL).put(full);
+      tx.objectStore(META).put(meta);
+    }
+    await done;
+  } catch (e) {
+    console.info("[rangmanch] story not updated:", e instanceof Error ? e.message : e);
+  }
+  await refreshRecents();
+}
+
+/** Showcases are bundled, so a visitor's name for one is kept beside them. */
+const NAMES = "rm-showcase-names";
+export function showcaseName(slug: string): string | null {
+  try {
+    return (JSON.parse(localStorage.getItem(NAMES) ?? "{}") as Record<string, string>)[slug] ?? null;
+  } catch {
+    return null;
+  }
+}
+export function saveShowcaseName(slug: string, name: string | null): void {
+  try {
+    const all = JSON.parse(localStorage.getItem(NAMES) ?? "{}") as Record<string, string>;
+    if (name) all[slug] = name;
+    else delete all[slug];
+    localStorage.setItem(NAMES, JSON.stringify(all));
+  } catch {
+    // Blocked storage: the name lasts for this visit.
+  }
+}
+
 export const clearRecents = () =>
   remove((tx) => {
     tx.objectStore(FULL).clear();

@@ -6,9 +6,11 @@ import { cx } from "../common/Button";
 import { AssetCanvas, SimpleShape } from "./SmallCanvas";
 
 export function CastRow() {
-  const { story, assetTick, assetStatus, speaking } = useApp();
+  const { story, assetTick, assetStatus, speaking, book } = useApp();
   // The same person in other clothes is still one member of the cast.
-  const cast = story?.entities.filter((m, i, all) => all.findIndex((o) => o.nameLocal === m.nameLocal) === i) ?? [];
+  // Longer stories list everyone met in any chapter so far.
+  const everyone = story ? [...story.entities, ...book.flatMap((c) => c.story.entities)].filter((m, i, all) => all.findIndex((o) => o.id === m.id) === i) : [];
+  const cast = everyone.filter((m, i, all) => all.findIndex((o) => o.nameLocal === m.nameLocal) === i);
   const voice = story?.entities.find((m) => m.id === speaking)?.nameLocal;
   return (
     <section aria-label={S.panel.cast}>

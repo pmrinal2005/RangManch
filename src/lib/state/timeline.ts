@@ -1,4 +1,5 @@
 import type { Asset, Emotion, Lang, Scene, Story } from "../contracts";
+import type { Frame } from "../format";
 import { splitGraphemes } from "../render/layout";
 
 /** Everything draw() needs to know about time. Rebuilt, never mutated. */
@@ -25,6 +26,8 @@ export interface Timeline {
   /** Drawings that came late: a simple shape holds their place until they arrive. */
   standIns?: Record<string, true>;
   captions: boolean;
+  /** The picture's shape. Left out, it is the original 9:16 stage. */
+  frame?: Frame;
   /** Caption height in stage units. Set from the reader's choice and the stage width. */
   captionSize?: number;
   reduced: boolean;

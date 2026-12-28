@@ -62,9 +62,11 @@ export function toJson(doc: ExportDoc): string {
       brief: doc.brief,
       language: { code: doc.language, name: doc.languageName },
       mode: doc.mode,
+      aspectRatio: doc.aspect,
       notice: doc.notice ?? undefined,
       cast: doc.cast,
       chosenPath: { verdict: doc.verdict, label: doc.choice },
+      choices: doc.choices,
       durationMs: Math.round(doc.totalMs),
       sections: doc.sections.map((s) => ({
         id: s.id,

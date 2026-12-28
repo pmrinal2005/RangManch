@@ -1,12 +1,13 @@
 "use client";
 import { useEffect, useRef } from "react";
+import { ratioOf } from "@/lib/format";
 import { draw } from "@/lib/render/draw";
 import { engine, useApp } from "@/lib/state/engine";
 
 /** The single animation loop. It asks the engine for the time, then draws. */
 export function CanvasPlayer() {
   const ref = useRef<HTMLCanvasElement>(null);
-  const { story, brief } = useApp();
+  const { story, brief, aspect, projectName } = useApp();
 
   useEffect(() => {
     const canvas = ref.current;
@@ -14,10 +15,12 @@ export function CanvasPlayer() {
     if (!canvas || !ctx) return;
     const size = () => {
       engine.setStageWidth(canvas.clientWidth);
-      const w = Math.max(1, Math.round(canvas.clientWidth * Math.min(2, window.devicePixelRatio || 1)));
-      if (canvas.width === w) return;
+      // Wide pictures are large on screen, so the backing store is capped.
+      const w = Math.max(1, Math.min(1920, Math.round(canvas.clientWidth * Math.min(2, window.devicePixelRatio || 1))));
+      const h = Math.round(w / ratioOf(aspect));
+      if (canvas.width === w && canvas.height === h) return;
       canvas.width = w;
-      canvas.height = Math.round((w * 16) / 9);
+      canvas.height = h;
     };
     size();
     const watch = new ResizeObserver(size);
@@ -38,7 +41,7 @@ export function CanvasPlayer() {
       cancelAnimationFrame(raf);
       watch.disconnect();
     };
-  }, []);
+  }, [aspect]);
 
-  return <canvas ref={ref} role="img" aria-label={story?.title ?? brief?.title ?? "Stage"} lang={story?.language} className="block size-full" />;
+  return <canvas ref={ref} role="img" aria-label={projectName ?? story?.title ?? brief?.title ?? "Stage"} lang={story?.language} className="block size-full" />;
 }

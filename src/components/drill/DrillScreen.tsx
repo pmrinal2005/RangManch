@@ -17,13 +17,18 @@ import { useSceneRule, useSource } from "../stage/StageScreen";
 import { Stepper } from "../stage/Stepper";
 import { Timeline } from "../stage/Timeline";
 import { Connector } from "./Connectors";
+import { InlineRename } from "../common/Rename";
+import { ProjectSetup } from "../setup/ProjectSetup";
+import { ScreenSwitcher } from "../setup/ScreenSwitcher";
+import { isWide } from "@/lib/format";
+import { useDocumentTitle } from "@/lib/hooks/useDocumentTitle";
 import { RuleCards } from "./RuleCards";
 import { SourceDrawer } from "./SourceDrawer";
 import { UploadCard, type PagePreview } from "./UploadCard";
 
-function NumberedCard({ n, title, aside, ref, children }: { n: string; title: string; aside?: ReactNode; ref?: Ref<HTMLElement>; children: ReactNode }) {
+function NumberedCard({ n, title, aside, ref, className, children }: { className?: string; n: string; title: string; aside?: ReactNode; ref?: Ref<HTMLElement>; children: ReactNode }) {
   return (
-    <section ref={ref} aria-label={title} className="card min-w-0 scroll-mt-4 self-start p-4 md:p-5">
+    <section ref={ref} aria-label={title} className={cx("card min-w-0 scroll-mt-4 self-start p-4 md:p-5", className)}>
       <header className="mb-4 flex items-center gap-3">
         <span className="grid h-7 w-9 place-items-center rounded-chip bg-surface-2 text-meta font-extrabold text-focus">{n}</span>
         <h2 className="flex-1 text-[17px] font-bold leading-6">{title}</h2>
@@ -36,7 +41,10 @@ function NumberedCard({ n, title, aside, ref, children }: { n: string; title: st
 
 /** Three steps on paper: the page, the rules, the drill. Nothing here is ever saved. */
 export default function DrillScreen() {
-  const { exhausted, online, phase, sampleServer } = useApp();
+  const { exhausted, online, phase, sampleServer, aspect, projectName, brief } = useApp();
+  const [setting, setSetting] = useState(false);
+  const running = phase !== "home";
+  useDocumentTitle(running ? projectName : null);
   const job = useRef<AbortController | null>(null);
   const top = useRef<HTMLElement>(null);
   const stage = useRef<HTMLElement>(null);
@@ -46,7 +54,6 @@ export default function DrillScreen() {
   const [active, setActive] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [pageLang, setPageLang] = useState("");
-  const running = phase !== "home";
   const rule = useSceneRule();
   const src = useSource();
   const blocked = !online ? S.composer.offline : exhausted && !running ? S.composer.usedUp : null;
@@ -132,8 +139,7 @@ export default function DrillScreen() {
     show(top.current);
   };
   const make = () => {
-    if (!extraction) return;
-    void engine.submitRules(extraction);
+    if (extraction) setSetting(true);
   };
   // The stage makes its card taller, so bring it into view once it is there.
   useEffect(() => {
@@ -168,9 +174,15 @@ export default function DrillScreen() {
           <RuleCards extraction={extraction} image={image} reading={reading} active={lit} playing={rule?.id ?? null} making={running || Boolean(blocked)} onActive={setActive} onMake={make} onAnother={clear} />
         </NumberedCard>
         <Connector lit={running} />
-        <NumberedCard ref={stage} n="03" title={S.drill.three}>
+        <NumberedCard ref={stage} n="03" title={S.drill.three} className={running && isWide(aspect) ? "min-[1100px]:col-span-5 min-[1100px]:mt-6" : undefined}>
           {running ? (
             <div className="drill-stage grid justify-items-center gap-3.5">
+              <div className="flex w-full items-center gap-2">
+                <InlineRename value={projectName ?? brief?.title ?? ""} onSave={(n) => engine.rename(n)} className="flex-1">
+                  <p className="min-w-0 truncate text-body font-bold">{projectName ?? brief?.title ?? S.drill.title}</p>
+                </InlineRename>
+                <ScreenSwitcher />
+              </div>
               <div className="w-full">
                 <Stepper compact />
               </div>
@@ -189,6 +201,17 @@ export default function DrillScreen() {
           )}
         </NumberedCard>
       </div>
+      {setting && extraction && (
+        <ProjectSetup
+          kind="drill"
+          onCancel={() => setSetting(false)}
+          onStart={(setup) => {
+            setSetting(false);
+            void engine.player.unlock();
+            void engine.submitRules(extraction, setup);
+          }}
+        />
+      )}
       {extraction && sampleServer && <span className="sr-only">{S.drill.sampleNote}</span>}
       {running && extraction && <SourceDrawer open={src.open} onOpenChange={src.change} source={extraction} image={image} rule={rule} />}
     </div>

@@ -11,6 +11,7 @@ import { onComposerAsk } from "@/lib/state/ui";
 import { S } from "@/lib/strings";
 import { ACCEPTED_TYPES, MAX_PAGE_BYTES } from "@/lib/upload";
 import { Button, buttonStyle, cx, IconButton } from "../common/Button";
+import { ProjectSetup } from "../setup/ProjectSetup";
 import { AppLink } from "../shell/AppLink";
 import { MicButton } from "./MicButton";
 import { Waveform } from "./Waveform";
@@ -31,12 +32,14 @@ export function Composer({ root }: { root: RefObject<HTMLDivElement | null> }) {
   const [idea, setIdea] = useState<string | null>(null);
   const [starters, setStarters] = useState(false);
   const [shake, setShake] = useState(0);
+  // What was said or typed, waiting for Project Setup.
+  const [pending, setPending] = useState<Parameters<typeof engine.submitIdea>[0] | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const busy = phase === "briefing";
   const blocked = !online ? S.composer.offline : exhausted ? S.composer.usedUp : null;
 
   const rec = useRecorder({
-    audio: (audio) => void engine.submitIdea({ audio, hint: idea ?? undefined }),
+    audio: (audio) => setPending({ audio, hint: idea ?? undefined }),
     empty: () => {
       setShake((n) => n + 1);
       engine.cancelInput(S.composer.empty);
@@ -97,13 +100,31 @@ export function Composer({ root }: { root: RefObject<HTMLDivElement | null> }) {
     const words = text.trim();
     if (!words || blocked || busy) return;
     engine.startTyping();
-    void engine.submitIdea({ text: words });
+    setPending({ text: words });
   };
   const recording = rec.state === "recording";
   const label = busy ? S.status.understanding : rec.state === "requesting" ? S.composer.asking : recording ? S.composer.stop : S.composer.tap;
 
   return (
     <div ref={root} id="composer" className="relative z-10 mx-auto w-full max-w-[920px]">
+      {pending && (
+        <ProjectSetup
+          kind="story"
+          onStart={(setup) => {
+            setPending(null);
+            void engine.player.unlock();
+            void engine.submitIdea(pending, setup);
+          }}
+          onCancel={() => {
+            setPending(null);
+            // Typed words stay in the box.
+            if ("audio" in pending) {
+              engine.cancelInput();
+              reset();
+            }
+          }}
+        />
+      )}
       <motion.div layoutId="composer" aria-hidden className="absolute inset-0 bg-surface-1 shadow-float" style={{ borderRadius: 24 }} />
       <Tabs.Root value={tab} onValueChange={choose} aria-label={S.composer.label} className="relative overflow-hidden rounded-stage border border-line bg-surface-1">
         <Tabs.List aria-label={S.composer.label} className="composer-tabs flex bg-black/35 px-2 pt-1.5">

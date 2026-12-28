@@ -2,6 +2,7 @@
 import { Check, Sparkles } from "lucide-react";
 import { motion } from "motion/react";
 import { SLOTS } from "@/lib/contracts";
+import { ratioOf } from "@/lib/format";
 import { engine, useApp } from "@/lib/state/engine";
 import { S } from "@/lib/strings";
 import { cx } from "../common/Button";
@@ -20,11 +21,40 @@ function Curtain() {
 }
 
 export function Timeline() {
-  const { slots, slotScene, scenes, story, assetTick, phase } = useApp();
+  const { slots, slotScene, scenes, story, assetTick, phase, aspect, chapter, totalChapters, book, translating } = useApp();
   const known = phase === "ending" || phase === "done";
+  // Endings only belong to the last chapter.
+  const shown = chapter < totalChapters - 1 ? SLOTS.filter((s) => !s.startsWith("ending")) : SLOTS;
+  const tall = aspect === "9:16";
+  const shape = tall ? undefined : { aspectRatio: String(ratioOf(aspect)) };
   return (
+    <div className="grid gap-2.5">
+      {totalChapters > 1 && (
+        <nav aria-label={S.chapter.list}>
+          <ol className="flex flex-wrap justify-center gap-1.5">
+            {Array.from({ length: totalChapters }, (_, i) => {
+              const here = i === chapter;
+              const reached = here || Boolean(book[i]);
+              return (
+                <li key={i}>
+                  <button
+                    type="button"
+                    disabled={!here && (!reached || !engine.canReplay || Boolean(translating))}
+                    aria-current={here ? "step" : undefined}
+                    title={reached ? undefined : S.chapter.ahead}
+                    onClick={() => engine.openChapter(i)}
+                    className={cx("press min-h-9 rounded-full border px-3 text-meta font-bold disabled:cursor-default disabled:opacity-45", here ? "border-focus bg-focus text-focus-ink" : "border-line-strong text-text-2")}
+                  >
+                    {S.chapter.n(i + 1)}
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </nav>
+      )}
     <ol aria-label={S.timeline} className="flex w-full justify-center gap-1.5 sm:gap-2.5">
-      {SLOTS.map((slot, i) => {
+      {shown.map((slot, i) => {
         const status = slots[slot];
         const scene = slotScene[slot] ? scenes[slotScene[slot] as string] : undefined;
         const hidden = slot.startsWith("ending") && !known;
@@ -32,13 +62,13 @@ export function Timeline() {
         const words = hidden ? S.secret : S.slotState[status];
         const playing = status === "playing";
         return (
-          <motion.li key={slot} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04, duration: 0.26 }} className="w-full max-w-[68px]">
+          <motion.li key={slot} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04, duration: 0.26 }} className={cx("w-full", tall || ratioOf(aspect) < 1 ? "max-w-[68px]" : "max-w-[112px]")}>
             <button type="button" disabled={!usable} onClick={() => engine.jump(slot)} aria-label={`${S.slots[slot]}: ${words}`} aria-current={playing ? "true" : undefined} title={words} className="group block w-full rounded-btn disabled:cursor-default">
-              <span className={cx("relative block aspect-square overflow-hidden rounded-btn border bg-surface-2 transition-transform duration-150", playing ? "border-focus ring-2 ring-focus" : "border-line-strong", usable && "group-hover:-translate-y-0.5")}>
+              <span style={shape} className={cx("relative block overflow-hidden", tall && "aspect-square", " rounded-btn border bg-surface-2 transition-transform duration-150", playing ? "border-focus ring-2 ring-focus" : "border-line-strong", usable && "group-hover:-translate-y-0.5")}>
                 {hidden ? (
                   <Curtain />
                 ) : scene && story && status !== "waiting" ? (
-                  <SceneStill scene={scene} story={story} tick={assetTick} />
+                  <SceneStill scene={scene} story={story} tick={assetTick} aspect={aspect} />
                 ) : (
                   <span aria-hidden className="absolute inset-1.5 rounded-chip border-2 border-dashed border-line-strong" />
                 )}
@@ -64,5 +94,6 @@ export function Timeline() {
         );
       })}
     </ol>
+    </div>
   );
 }

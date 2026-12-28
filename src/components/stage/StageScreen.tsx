@@ -1,12 +1,16 @@
 "use client";
 import { ChevronLeft, ChevronRight, Info, Languages } from "lucide-react";
 import { useState } from "react";
+import { isWide, ratioOf } from "@/lib/format";
+import { useDocumentTitle } from "@/lib/hooks/useDocumentTitle";
 import { useMedia } from "@/lib/hooks/useMedia";
 import { engine, useApp } from "@/lib/state/engine";
-import { isAsking } from "@/lib/state/machine";
+import { isAsking, titleOf } from "@/lib/state/machine";
 import { LANGUAGE_NAMES, S } from "@/lib/strings";
 import { cx, IconButton } from "../common/Button";
 import { LanguagePicker } from "../common/LanguagePicker";
+import { InlineRename } from "../common/Rename";
+import { ScreenSwitcher } from "../setup/ScreenSwitcher";
 import { Sheet } from "../common/Sheet";
 import { SourceDrawer } from "../drill/SourceDrawer";
 import { AppLink } from "../shell/AppLink";
@@ -70,7 +74,11 @@ export function useSource() {
 
 /** The full stage page: live stories, showcases and replays all look like this. */
 export function StageScreen() {
-  const { phase, brief, language, mode, source, translating } = useApp();
+  const { phase, brief, language, mode, source, translating, projectName, aspect } = useApp();
+  const title = titleOf({ projectName, brief });
+  useDocumentTitle(title);
+  // The strip and notes below the stage are as wide as the picture above them.
+  const under = isWide(aspect) ? (ratioOf(aspect) > 1.2 ? "max-w-[880px]" : "max-w-[620px]") : "max-w-[480px]";
   const wide = useMedia("(min-width: 1024px)");
   const [panel, setPanel] = useState(true);
   const [sheet, setSheet] = useState(false);
@@ -89,15 +97,22 @@ export function StageScreen() {
               <ChevronLeft size={20} strokeWidth={1.75} aria-hidden />
               {S.nav.back}
             </AppLink>
-            <h1 lang={language ?? undefined} className="min-w-0 truncate text-[16px] font-bold">
-              {brief?.title ?? S.nav.newStory}
-            </h1>
+            {title ? (
+              <InlineRename value={title} onSave={(n) => engine.rename(n)} className="flex-1">
+                <h1 lang={projectName ? undefined : (language ?? undefined)} dir="auto" title={title} className="min-w-0 truncate text-[16px] font-bold">
+                  {title}
+                </h1>
+              </InlineRename>
+            ) : (
+              <h1 className="min-w-0 truncate text-[16px] font-bold">{S.nav.newStory}</h1>
+            )}
           </div>
           <div className="max-lg:hidden">
             <Stepper />
           </div>
           <div className="flex items-center justify-end gap-1">
             <StatePill compact />
+            <ScreenSwitcher />
             <LanguagePicker>
               <button
                 type="button"
@@ -138,11 +153,11 @@ export function StageScreen() {
       <div className="flex flex-1">
         <div className="flex min-w-0 flex-1 flex-col items-center gap-3 overflow-x-clip px-4 pb-6 pt-3 md:pb-4">
           <Stage onSource={drill ? src.show : undefined} />
-          <div className={cx("w-full max-w-[480px]", dim)}>
+          <div className={cx("w-full", under, dim)}>
             <Timeline />
           </div>
           {drill && (
-            <div className={cx("grid w-full max-w-[480px] justify-items-center gap-2 text-center", dim)}>
+            <div className={cx("grid w-full justify-items-center gap-2 text-center", under, dim)}>
               {rule && source && (
                 <p role="status" className="w-full rounded-btn border border-focus bg-surface-1 px-4 py-2 text-body">
                   <span className="font-bold text-focus">
@@ -156,7 +171,7 @@ export function StageScreen() {
           )}
         </div>
         {wide && (
-          <aside aria-label={S.panel.title} className={cx("sticky top-14 h-[calc(100dvh-56px)] shrink-0 border-l border-line bg-sidebar", panel ? "w-[320px]" : "w-14")}>
+          <aside aria-label={S.panel.title} className={cx("sticky top-14 h-[calc(100dvh-56px)] shrink-0 border-l border-line bg-sidebar", panel ? (isWide(aspect) ? "w-[280px] 2xl:w-[320px]" : "w-[320px]") : "w-14")}>
             <div className={cx("flex h-14 items-center px-1.5", panel ? "justify-between pl-4" : "justify-center")}>
               {panel && <h2 className="text-body font-bold">{S.panel.title}</h2>}
               <IconButton label={panel ? S.panel.hide : S.panel.show} side="left" aria-expanded={panel} onClick={() => setPanel(!panel)}>

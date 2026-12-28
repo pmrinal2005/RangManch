@@ -12,7 +12,7 @@ import { Waveform } from "../home/Waveform";
  * Speak or tap. Both buttons are always here, always look the same, and sit in
  * an order that was shuffled once for this story.
  */
-export function AnswerDock() {
+export function AnswerDock({ docked }: { docked?: boolean }) {
   const { phase, story, choiceOrder, chosen, answer, ask, origin, online, voiceOff } = useApp();
   const [micOff, setMicOff] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -55,7 +55,10 @@ export function AnswerDock() {
       animate={{ y: 0, opacity: 1 }}
       exit={{ y: 80, opacity: 0 }}
       transition={{ type: "spring", stiffness: 320, damping: 28 }}
-      className="z-40 rounded-t-stage border border-line-strong bg-overlay p-4 text-text shadow-float max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:pb-[calc(16px+env(safe-area-inset-bottom))] md:absolute md:inset-x-2 md:bottom-2 md:rounded-[20px]"
+      className={cx(
+        "z-40 rounded-t-stage border border-line-strong bg-overlay p-4 text-text shadow-float max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:pb-[calc(16px+env(safe-area-inset-bottom))] md:rounded-[20px]",
+        docked ? "md:mt-3" : "md:absolute md:inset-x-2 md:bottom-2",
+      )}
     >
       {speak && (
         <Waveform bars={24} height={40} mode={state === "recording" ? "live" : judging ? "flat" : "idle"} levels={rec.levels}>

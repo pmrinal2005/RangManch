@@ -1,3 +1,4 @@
+import { viewOf } from "@/server/acts";
 import { VerdictSchema, type Answer } from "@/lib/contracts";
 import { branchRequest, branchVerdict } from "@/server/branch";
 import { POST as sample } from "@/server/sample/answer";
@@ -23,9 +24,12 @@ export function POST(req: Request) {
     }
     const audio = form.get("audio");
     if (!(audio instanceof Blob) || !audio.size || audio.size > 4 * 1024 * 1024) throw new Invalid("audio");
-    const q = session.spine.question;
+    // Longer stories: judge against the question of the chapter being played.
+    const code = String(form.get("chapter") ?? "");
+    const view = viewOf(session, code);
+    const q = view.spine!.question;
     await reserveCredits(key.own, 0.25);
-    const heard = await transcribeToEnglish(key, audio, session.spine.entities.flatMap((e) => [e.nameLocal, e.nameEn]));
+    const heard = await transcribeToEnglish(key, audio, view.spine!.entities.flatMap((e) => [e.nameLocal, e.nameEn]));
     if (!heard) return Response.json({ verdict: "unclear", heardEnglish: null } satisfies Answer);
 
     await reserveCredits(key.own, 0.01);

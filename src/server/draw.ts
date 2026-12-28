@@ -6,6 +6,7 @@ import { FIXTURE_ASSETS } from "@/fixtures/assets";
 import { AssetSchema, type Asset } from "@/lib/contracts";
 import { toAsset } from "@/lib/story/drawing";
 import prompt from "./drawing-prompt.json";
+import { allEntities } from "./acts";
 import { rigFor } from "./people";
 import { Invalid } from "./route";
 import { chatJson, DRAW_MODEL, SarvamError, type Key } from "./sarvam";
@@ -28,7 +29,7 @@ const libraryMatch = (e: PlannedEntity) => Object.keys(FIXTURE_ASSETS).find((k) 
 
 export async function makeAsset(key: Key, storyId: string, assetId: string, repair: boolean): Promise<Asset> {
   const session = await getSession<Session>(storyId);
-  const e = session?.spine?.entities.find((x) => x.id === assetId);
+  const e = session?.spine ? allEntities(session).find((x) => x.id === assetId) : undefined;
   if (!session || !e) throw new Invalid("assetId");
 
   if (e.kind === "human") return rigFor(e, session.mode === "drill");

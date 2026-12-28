@@ -172,6 +172,40 @@ export const S = {
 
   footer: { made: "Made with Sarvam", limits: "Limitations", privacy: "Privacy", github: "GitHub" },
 
+  chapter: {
+    n: (n: number) => `Chapter ${n}`,
+    of: (n: number, t: number) => `Chapter ${n} of ${t}`,
+    list: "Chapters",
+    ahead: "Opens after your choice",
+    writing: (n: number) => `Writing chapter ${n}`,
+    finale: "Writing your ending",
+  },
+
+  setup: {
+    title: "Project setup",
+    hint: "Choose how your story should look before it opens.",
+    showcaseHint: "Choose the screen you want to watch on. You can change it at any time.",
+    name: "Project name",
+    optional: "optional",
+    namePlaceholder: "Leave blank to name it from your story",
+    aspect: "Device and aspect ratio",
+    length: "Story length",
+    lengthHint: (scenes: number, questions: number) => `${scenes} scenes · ${questions === 1 ? "1 question" : `${questions} questions`}`,
+    drillLength: "Safety drills are always short: one page, one question.",
+    start: "Start story",
+    watch: "Watch story",
+    drill: "Make the drill",
+  },
+
+  rename: {
+    action: "Rename",
+    label: "Project name",
+    save: "Save name",
+    title: "Rename story",
+  },
+
+  canvas: { button: "Screen", title: "Change the screen", hint: "Drawings and words stay the same. The picture is staged again." },
+
   steps: ["Speak", "Draw", "Watch", "Answer", "Ending"] as const,
   stepOf: (n: number, name: string) => `Step ${n} of 5: ${name}`,
 
@@ -221,6 +255,7 @@ export const S = {
       unfinished: "Select a story direction and wait for the full story to finish generating before exporting.",
       ending: "Your ending is still being generated.",
       drawings: "Drawings are still being finished.",
+      choices: (n: number) => `${n} more choices are needed before the whole story can be exported.`,
       translating: "Wait for the new language to finish.",
       stopped: "The story stopped before it was finished.",
     },
@@ -404,6 +439,7 @@ export const S = {
   leave: { title: "Leave this story?", text: "It is still being made. If you leave now, it will be lost.", stay: "Stay", leave: "Leave" },
 
   toast: {
+    sampleShort: "Sample stories are always short. Add your Sarvam key for longer ones.",
     busy: (n: number) => `Busy, retrying in ${n}s`,
     bad: "Something in that request did not work",
     unsuitable: "Let's try a different story",

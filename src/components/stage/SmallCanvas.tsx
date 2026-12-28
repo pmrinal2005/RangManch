@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useRef } from "react";
 import type { Scene, Story } from "@/lib/contracts";
-import { drawAssetSquare } from "@/lib/render/draw";
+import { FRAMES, ratioOf, type AspectId } from "@/lib/format";
+import { draw, drawAssetSquare } from "@/lib/render/draw";
 import { drawWide } from "@/lib/render/poster";
 import { SKETCH_MS } from "@/lib/render/sketch";
 import { engine } from "@/lib/state/engine";
@@ -45,14 +46,21 @@ export function SimpleShape({ size }: { size: number }) {
 }
 
 /** A still of a scene for the strip under the stage. */
-export function SceneStill({ scene, story, tick }: { scene: Scene; story: Story; tick: number }) {
+export function SceneStill({ scene, story, tick, aspect = "9:16" }: { scene: Scene; story: Story; tick: number; aspect?: AspectId }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
-    canvas.width = canvas.height = 144;
-    drawWide(ctx, story, engine.assets, stillTimeline(scene, story), 1, { x: 180, y: 232, h: 340 });
-  }, [scene, story, tick]);
+    if (aspect === "9:16") {
+      canvas.width = canvas.height = 144;
+      drawWide(ctx, story, engine.assets, stillTimeline(scene, story), 1, { x: 180, y: 232, h: 340 });
+      return;
+    }
+    // Any other shape shows the whole frame, staged as the player stages it.
+    canvas.width = 216;
+    canvas.height = Math.round(216 / ratioOf(aspect));
+    draw(ctx, story, engine.assets, { ...stillTimeline(scene, story), frame: FRAMES[aspect] }, 600);
+  }, [scene, story, tick, aspect]);
   return <canvas ref={ref} aria-hidden className="absolute inset-0 size-full" />;
 }

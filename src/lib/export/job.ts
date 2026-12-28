@@ -59,12 +59,12 @@ async function bundle(doc: ExportDoc): Promise<Blob> {
     { name: "storybook.html", data: await toHtml(doc) },
   ];
   await loadFonts(doc);
-  for (const part of pictured(doc)) files.push({ name: `images/${part.id}.jpg`, data: await jpegOf(stillOf(doc, part)) });
+  for (const part of pictured(doc)) files.push({ name: `images/${part.key}.jpg`, data: await jpegOf(stillOf(doc, part)) });
   let n = 0;
   for (const part of doc.parts) {
     for (const cue of part.cues) {
       const voice = voiceFile(cue);
-      if (voice) files.push({ name: `audio/${String(++n).padStart(2, "0")}-${part.id}.${voice.ext}`, data: voice.data });
+      if (voice) files.push({ name: `audio/${String(++n).padStart(2, "0")}-${part.key}.${voice.ext}`, data: voice.data });
     }
   }
   return zip(files);

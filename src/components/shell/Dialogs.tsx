@@ -1,6 +1,6 @@
 "use client";
 import * as Switch from "@radix-ui/react-switch";
-import { ArrowRight, Info, Keyboard, MessageSquare, Mic, Play, Search, Sparkles, Trash2, Volume2, type LucideIcon } from "lucide-react";
+import { ArrowRight, Info, Keyboard, MessageSquare, Mic, Pencil, Play, Search, Sparkles, Trash2, Volume2, type LucideIcon } from "lucide-react";
 import { motion } from "motion/react";
 import { useId, useState } from "react";
 import { engine, useApp } from "@/lib/state/engine";
@@ -9,6 +9,7 @@ import { settings, useSettings, type CaptionSize } from "@/lib/storage/settings"
 import { LANGUAGE_NAMES, S } from "@/lib/strings";
 import { Button, buttonStyle, cx, IconButton } from "../common/Button";
 import { Dialog } from "../common/Dialog";
+import { RenameDialog } from "../common/Rename";
 import { AppLink } from "./AppLink";
 import { Thumb } from "./RecentList";
 
@@ -218,6 +219,7 @@ function ClearAll({ label, disabled, onDone }: { label: string; disabled?: boole
 function RecentPanel() {
   const { items } = useRecents();
   const [find, setFind] = useState("");
+  const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
   const q = find.trim().toLowerCase();
   const shown = items.filter((i) => !q || `${i.title} ${LANGUAGE_NAMES[i.language].english} ${LANGUAGE_NAMES[i.language].native}`.toLowerCase().includes(q));
   if (!items.length) return <p className="pb-2 text-body text-text-2">{S.recent.empty}</p>;
@@ -244,6 +246,9 @@ function RecentPanel() {
               <Play size={16} strokeWidth={2} fill="currentColor" aria-hidden />
               <span className="max-sm:hidden">{S.recent.replay}</span>
             </AppLink>
+            <IconButton label={`${S.rename.action}: ${it.title}`} tip={S.rename.action} onClick={() => setRenaming(it)}>
+              <Pencil size={18} strokeWidth={1.75} aria-hidden />
+            </IconButton>
             <IconButton label={`${S.recent.remove}: ${it.title}`} tip={S.recent.remove} onClick={() => void deleteRecent(it.id)}>
               <Trash2 size={18} strokeWidth={1.75} aria-hidden />
             </IconButton>
@@ -252,6 +257,7 @@ function RecentPanel() {
       </ul>
       <p className="mb-4 mt-3 text-meta text-text-2">{S.recent.note}</p>
       <ClearAll label={S.recent.clear} />
+      {renaming && <RenameDialog value={renaming.title} onSave={(n) => engine.renameRecord(renaming.id, n)} onClose={() => setRenaming(null)} />}
     </>
   );
 }

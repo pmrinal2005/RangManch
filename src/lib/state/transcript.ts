@@ -1,5 +1,5 @@
 /** What the transcript shows and when a story may be exported. Pure, so both are easy to check. */
-import { SLOTS, type Slot } from "../contracts";
+import { SLOTS, type Slot, type Story, type Verdict } from "../contracts";
 import { S } from "../strings";
 import { isAsking, isLoading, type AppState } from "./machine";
 
@@ -12,18 +12,37 @@ export interface TranscriptRow {
   /** Null for the narrator and for the chosen direction. */
   speaker: string | null;
   text: string;
+  /** Which chapter the line belongs to. Always 0 in a short story. */
+  chapter: number;
 }
 
 export interface TranscriptSection {
-  id: "scene-1" | "scene-2" | "scene-3" | "question" | "choice" | "ending";
+  /** Unique across chapters. */
+  id: string;
   title: string;
   rows: TranscriptRow[];
 }
 
 /** Only what the audience has reached. Unplayed scenes and other endings never appear. */
 export function buildTranscript(state: AppState): TranscriptSection[] {
-  const { story, scenes, slotScene, heard } = state;
-  if (!story) return [];
+  if (!state.story) return [];
+  if (state.totalChapters < 2) return chapterSections(state, state.story, state.slotScene, state.chosen ?? state.path, 0);
+  const count = Math.max(state.book.length, state.chapter + 1);
+  return Array.from({ length: count }, (_, i) => {
+    const held = state.book[i];
+    const here = i === state.chapter;
+    if (!here && !held) return [];
+    const choice = here ? (state.chosen ?? state.path ?? held?.verdict ?? null) : held.verdict;
+    return chapterSections(state, here ? state.story! : held.story, here ? state.slotScene : held.slotScene, choice, i).map((s) => ({
+      ...s,
+      id: `${i}:${s.id}`,
+      title: `${S.chapter.n(i + 1)} · ${s.title}`,
+    }));
+  }).flat();
+}
+
+function chapterSections(state: AppState, story: Story, slotScene: AppState["slotScene"], choice: Verdict | null, chapter: number): TranscriptSection[] {
+  const { scenes, heard } = state;
   const name = (who: string) => (who === "narrator" ? null : (story.entities.find((m) => m.id === who)?.nameLocal ?? null));
   const sceneOf = (slot: Slot) => scenes[slotScene[slot] ?? ""];
   const rowsOf = (slot: Slot): TranscriptRow[] => {
@@ -31,7 +50,7 @@ export function buildTranscript(state: AppState): TranscriptSection[] {
     if (!scene) return [];
     return scene.lines
       .filter((l) => heard[heardKey(scene.id, l.id)])
-      .map((l) => ({ key: heardKey(scene.id, l.id), slot, lineId: l.id, speaker: name(l.who), text: l.text }));
+      .map((l) => ({ key: heardKey(scene.id, l.id), slot, lineId: l.id, speaker: name(l.who), text: l.text, chapter }));
   };
 
   const q = story.question;
@@ -39,13 +58,12 @@ export function buildTranscript(state: AppState): TranscriptSection[] {
   const asked: TranscriptRow[] = [];
   if (qScene?.lines[0] && heard[heardKey(qScene.id, qScene.lines[0].id)]) {
     // The same words as the bubble over the stage.
-    asked.push({ key: heardKey(qScene.id, q.lineId), slot: "question", lineId: qScene.lines[0].id, speaker: name(q.asker), text: q.text });
-    if (heard[heardKey(qScene.id, q.reaskId)]) asked.push({ key: heardKey(qScene.id, q.reaskId), slot: "question", lineId: q.reaskId, speaker: name(q.asker), text: q.reask });
+    asked.push({ key: heardKey(qScene.id, q.lineId), slot: "question", lineId: qScene.lines[0].id, speaker: name(q.asker), text: q.text, chapter });
+    if (heard[heardKey(qScene.id, q.reaskId)]) asked.push({ key: heardKey(qScene.id, q.reaskId), slot: "question", lineId: q.reaskId, speaker: name(q.asker), text: q.reask, chapter });
   }
-  const choice = state.chosen ?? state.path;
   const picked: TranscriptRow[] =
     asked.length && choice
-      ? [{ key: `choice:${choice}`, slot: "ending-1", lineId: "choice", speaker: null, text: choice === "safe" ? q.safeLabel : q.unsafeLabel }]
+      ? [{ key: `choice:${chapter}:${choice}`, slot: "ending-1", lineId: "choice", speaker: null, text: choice === "safe" ? q.safeLabel : q.unsafeLabel, chapter }]
       : [];
 
   const sections: TranscriptSection[] = [
@@ -78,6 +96,8 @@ export function exportBlock(state: AppState): string | null {
   if (error) return why.stopped;
   if (!story || !language || isLoading(phase) || phase === "home") return why.unfinished;
   if (translating) return why.translating;
+  const left = state.totalChapters - 1 - state.chapter;
+  if (left > 0) return why.choices(left + 1);
   if (phase === "judging") return why.ending;
   if (isAsking(phase) || !answer || answer.verdict === "unclear") return why.unfinished;
   if (SLOTS.some((slot) => !scenes[slotScene[slot] ?? ""])) return why.ending;

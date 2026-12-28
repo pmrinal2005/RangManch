@@ -158,7 +158,7 @@ export const StorySchema = z.object({
   title: z.string().min(1).max(80),
   brief: z.string().min(1).max(240),
   palette: PaletteSchema,
-  entities: z.array(EntitySchema).min(1).max(8),
+  entities: z.array(EntitySchema).min(1).max(18),
   question: z.object({
     asker: Id,
     lineId: Id,
@@ -215,6 +215,8 @@ export const BriefResponse = z.discriminatedUnion("status", [
     remainingStories: Remaining,
     /** True when a sample story stands in for the idea. The UI says so. */
     sample: z.boolean().default(false),
+    /** How many choices the story has. Samples have one. */
+    chapters: z.number().int().min(1).max(4).default(1),
   }),
   z.object({ status: z.literal("unsuitable") }),
   z.object({ status: z.literal("unheard") }),
@@ -239,7 +241,8 @@ export const AnswerResponse = z.object({
   heardEnglish: z.string().max(300).nullable(),
 });
 export type Answer = z.infer<typeof AnswerResponse>;
-export const TranslateResponse = z.object({ story: StorySchema, scenes: z.array(SceneSchema) });
+export const TranslateResponse = z.object({ story: StorySchema, scenes: z.array(SceneSchema), chapters: z.array(StorySchema).optional() });
+export const ChapterResponse = z.object({ story: StorySchema, scenes: z.array(SceneSchema).min(2) });
 export const ExtractResponse = z.object({ extraction: ExtractionSchema });
 
 /* ---------- ID reference checks ---------- */

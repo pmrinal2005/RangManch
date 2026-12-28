@@ -313,8 +313,9 @@
 
 .stage-box {
   --h: min(100dvh - 220px, 720px);
-  width: min(100%, max(214px, calc(var(--h) * 9 / 16)));
-  aspect-ratio: 9 / 16;
+  /* --ar is width over height, set from the project's aspect ratio. */
+  width: min(100%, max(214px, calc(var(--h) * var(--ar, 0.5625))));
+  aspect-ratio: var(--ar, 0.5625);
   container-type: inline-size;
 }
 /* Phones: the scene strip may sit below the fold, so the picture gets that room. */
@@ -329,6 +330,12 @@
 }
 .stage-box[data-full="true"] {
   --h: calc(100dvh - 24px);
+}
+/* A card under a square or wide picture: the picture steps back so both fit on screen. */
+@media (min-width: 768px) {
+  .stage-box[data-cards="true"] {
+    --h: max(260px, min(100dvh - 330px, 720px));
+  }
 }
 
 .stage-glow {

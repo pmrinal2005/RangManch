@@ -1,3 +1,4 @@
+import { allEntities } from "@/server/acts";
 import { z } from "zod";
 import { roleOf } from "@/fixtures/cast";
 import { buildStory, isFixtureId } from "@/fixtures/stories";
@@ -53,7 +54,7 @@ export function POST(req: Request) {
     const { storyId, language, lineId, text, speaker } = await jsonBody(r, Body);
     const session = await getSession<Session>(storyId);
     if (!session?.spine) throw new Invalid("storyId");
-    const voice = voiceFor(language, speaker, session.spine.entities);
+    const voice = voiceFor(language, speaker, allEntities(session));
     const hash = hashOf(TTS_MODEL, "tts1", { language, voice, codec: "mp3" }, text);
     let audioBase64 = await cacheGet<string>(hash);
     if (!audioBase64) {

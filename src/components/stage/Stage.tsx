@@ -1,7 +1,8 @@
 "use client";
 import { Clapperboard, Languages, Play, RotateCcw, TriangleAlert, VolumeX } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { isWide, ratioOf } from "@/lib/format";
 import { useStill } from "@/lib/hooks/useMedia";
 import { engine, useApp } from "@/lib/state/engine";
 import { isAsking, isLoading } from "@/lib/state/machine";
@@ -40,7 +41,7 @@ function CurtainReveal() {
 }
 
 function useStatusLine(): string | null {
-  const { phase, story, assetOrder, assetStatus, holding, translating, soundMissing, muted, origin } = useApp();
+  const { phase, story, assetOrder, assetStatus, holding, translating, soundMissing, muted, origin, writing, chapter, totalChapters } = useApp();
   const [turn, setTurn] = useState(0);
   const waiting = isLoading(phase);
   useEffect(() => {
@@ -48,6 +49,7 @@ function useStatusLine(): string | null {
     const id = setInterval(() => setTurn((n) => n + 1), 1700);
     return () => clearInterval(id);
   }, [waiting]);
+  if (writing) return chapter < totalChapters - 1 ? S.chapter.writing(chapter + 2) : S.chapter.finale;
   if (translating) return S.status.translating;
   if (holding) return S.status.next;
   if (phase === "briefing") return S.status.understanding;
@@ -98,7 +100,7 @@ function StatusLine() {
 
 function ErrorPanel() {
   return (
-    <div role="alert" className="absolute inset-0 z-30 grid place-items-center bg-black/60 p-4">
+    <div role="alert" className="absolute inset-0 z-30 grid place-items-center overflow-y-auto bg-black/60 p-4 [align-items:safe_center]">
       <div className="w-full rounded-card border border-line-strong bg-overlay p-5 text-center">
         <TriangleAlert size={26} strokeWidth={1.75} aria-hidden className="mx-auto text-danger" />
         <h2 className="mb-4 mt-2 text-[20px] font-bold leading-7">{S.error.stage}</h2>
@@ -141,7 +143,13 @@ function useFullscreen(node: HTMLElement | null) {
 
 /** The stage: picture, curtain, controls, question and ending. The story page and the drill share it. */
 export function Stage({ onSource, onFresh }: { onSource?: () => void; onFresh?: () => void }) {
-  const { phase, story, said, needsTap, error, brief, launch, paused } = useApp();
+  const { phase, story, said, needsTap, error, brief, launch, paused, aspect } = useApp();
+  // Square and wide pictures are short: the cards go underneath instead of over them.
+  const docked = isWide(aspect);
+  const cards = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (docked && (phase === "answering" || phase === "done")) cards.current?.scrollIntoView({ block: "nearest", behavior: engine.reduced ? "auto" : "smooth" });
+  }, [docked, phase]);
   const [layer, setLayer] = useState<HTMLElement | null>(null);
   const [full, toggleFull] = useFullscreen(layer);
   const [awake, setAwake] = useState(true);
@@ -183,8 +191,8 @@ export function Stage({ onSource, onFresh }: { onSource?: () => void; onFresh?: 
   const controls = ["playing", "question", "ending"].includes(phase) && !error && !needsTap;
   return (
     <LayerRoot.Provider value={full ? layer : null}>
-      <div ref={setLayer} className={cx("grid w-full place-items-center", full && "fixed inset-0 z-40 bg-bg")}>
-        <div className="stage-box relative isolate z-10" data-full={full}>
+      <div ref={setLayer} className={cx("grid w-full place-items-center", full && "fixed inset-0 z-40 bg-bg", full && docked && "content-center overflow-y-auto")}>
+        <div className="stage-box relative isolate z-10" data-full={full} data-cards={docked && (phase === "answering" || phase === "judging" || phase === "done")} style={{ "--ar": ratioOf(aspect) } as CSSProperties}>
           <div aria-hidden className="stage-glow pointer-events-none absolute -inset-x-1/3 -inset-y-10 -z-10" style={{ background: `radial-gradient(closest-side, ${glow}, transparent)` }} />
           <motion.div layoutId={launch ?? undefined} transition={{ duration: 0.6, ease: EASE }} aria-hidden className="absolute inset-0 bg-[#1a141f] shadow-float" style={{ borderRadius: 24 }} />
           <motion.div
@@ -213,12 +221,18 @@ export function Stage({ onSource, onFresh }: { onSource?: () => void; onFresh?: 
             )}
             {error && <ErrorPanel />}
           </motion.div>
-          <AnimatePresence>{(phase === "answering" || phase === "judging") && !error && <AnswerDock key="dock" />}</AnimatePresence>
-          {phase === "done" && !error && <EndingCard onFresh={onFresh} />}
+          {!docked && <AnimatePresence>{(phase === "answering" || phase === "judging") && !error && <AnswerDock key="dock" />}</AnimatePresence>}
+          {!docked && phase === "done" && !error && <EndingCard onFresh={onFresh} />}
           <p aria-live="polite" lang={story?.language} className="sr-only">
             {said ? `${said.who ? `${said.who}: ` : ""}${said.text}` : (brief?.title ?? "")}
           </p>
         </div>
+        {docked && (
+          <div ref={cards} className="relative z-20 w-full max-w-[560px]">
+            <AnimatePresence>{(phase === "answering" || phase === "judging") && !error && <AnswerDock key="dock" docked />}</AnimatePresence>
+            {phase === "done" && !error && <EndingCard onFresh={onFresh} docked />}
+          </div>
+        )}
       </div>
     </LayerRoot.Provider>
   );

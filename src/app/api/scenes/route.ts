@@ -26,7 +26,9 @@ export function POST(req: Request) {
     } else if (part === "scene-1") {
       sceneId = "s1";
       // B1 and B2 start now, in parallel; both follow only the frozen spine.
-      after(() => Promise.allSettled([middleScenes(key, storyId, session), endingScenes(key, storyId, session)]));
+      // A longer story writes its endings only after the last choice.
+      const short = (session.length ?? "short") === "short";
+      after(() => Promise.allSettled([middleScenes(key, storyId, session), ...(short ? [endingScenes(key, storyId, session)] : [])]));
     } else {
       session.middle = await middleScenes(key, storyId, session);
       sceneId = part === "question" ? "q" : `s${part.slice(-1)}`;

@@ -8,10 +8,11 @@ import { cx } from "../common/Button";
 
 /** Shows progress only. It is not a control. */
 export function Stepper({ compact }: { compact?: boolean }) {
-  const { phase } = useApp();
+  const { phase, chapter, totalChapters } = useApp();
+  const part = totalChapters > 1 ? S.chapter.of(chapter + 1, totalChapters) : null;
   const at = stepIndex(phase);
   const current = Math.min(at, 4);
-  const spoken = S.stepOf(current + 1, S.steps[current]);
+  const spoken = S.stepOf(current + 1, S.steps[current]) + (part ? `, ${part}` : "");
   if (compact) {
     return (
       <div className="flex items-center gap-3" role="img" aria-label={spoken}>
@@ -22,6 +23,7 @@ export function Stepper({ compact }: { compact?: boolean }) {
         </span>
         <span aria-hidden className="min-w-14 text-right text-meta font-bold">
           {S.steps[current]}
+          {part && <span className="text-text-2"> · {chapter + 1}/{totalChapters}</span>}
         </span>
       </div>
     );
@@ -45,6 +47,11 @@ export function Stepper({ compact }: { compact?: boolean }) {
           </Fragment>
         );
       })}
+      {part && (
+        <li aria-hidden className="ml-1 whitespace-nowrap rounded-full border border-line-strong px-2 py-0.5 text-tiny font-bold text-text-2">
+          {chapter + 1}/{totalChapters}
+        </li>
+      )}
     </ol>
   );
 }

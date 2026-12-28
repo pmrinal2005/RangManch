@@ -1,5 +1,5 @@
 /** Everything that needs a canvas: scene pictures, PDF pages, voices and the offline HTML book. */
-import { H, W } from "../render/backdrops";
+import { EXPORT_SIZE, FRAMES, ratioOf } from "../format";
 import { draw } from "../render/draw";
 import { layoutText, roundRect, wrapWords } from "../render/layout";
 import { loadStageFont, stageFont } from "../fonts";
@@ -29,9 +29,9 @@ export async function loadFonts(doc: ExportDoc): Promise<void> {
 }
 
 /** One scene, finished and without captions. */
-export function stillOf(doc: ExportDoc, part: Part, width = 720): HTMLCanvasElement {
-  const { canvas, ctx } = canvasOf(width, Math.round((width * H) / W));
-  const timeline = { ...stillTimeline(part.scene, doc.story), lang: doc.language, question: part.timeline.question, tone: part.timeline.tone };
+export function stillOf(doc: ExportDoc, part: Part, width = EXPORT_SIZE[doc.aspect].w): HTMLCanvasElement {
+  const { canvas, ctx } = canvasOf(width, Math.round(width / ratioOf(doc.aspect)));
+  const timeline = { ...stillTimeline(part.scene, doc.story), lang: doc.language, frame: FRAMES[doc.aspect], question: part.timeline.question, tone: part.timeline.tone };
   draw(ctx, doc.story, doc.assets, timeline, 600);
   return canvas;
 }
@@ -40,13 +40,14 @@ export function stillOf(doc: ExportDoc, part: Part, width = 720): HTMLCanvasElem
 export const pictured = (doc: ExportDoc) => doc.parts.filter((p) => p.id !== "choice");
 
 /** The chosen direction, drawn over the question scene in the video. */
-export function drawChoice(ctx: CanvasRenderingContext2D, doc: ExportDoc) {
+export function drawChoice(ctx: CanvasRenderingContext2D, doc: ExportDoc, choice = doc.choice) {
+  const { w: W, h: H } = FRAMES[doc.aspect];
   const k = ctx.canvas.width / W;
   ctx.setTransform(k, 0, 0, k, 0, 0);
   ctx.fillStyle = "rgba(8,5,14,0.55)";
   ctx.fillRect(0, 0, W, H);
   const font = `700 26px ${stageFont(doc.language)}`;
-  const block = layoutText(ctx, doc.choice, font, 26, W - 88);
+  const block = layoutText(ctx, choice, font, 26, Math.min(560, W - 88));
   const height = block.height + 78;
   const top = (H - height) / 2;
   roundRect(ctx, 24, top, W - 48, height, 22);
@@ -101,7 +102,7 @@ export async function toPdf(doc: ExportDoc): Promise<Blob> {
   };
   const picture = async (part: Part, width: number) => {
     const still = stillOf(doc, part);
-    const height = (width * H) / W;
+    const height = width / ratioOf(doc.aspect);
     await room(height + 24);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     const x = (PAGE.w - width) / 2;
@@ -120,16 +121,17 @@ export async function toPdf(doc: ExportDoc): Promise<Blob> {
   await write(`${doc.headings.cast}: ${doc.cast.join(", ")}`, 26, { center: true, after: 24 });
   if (doc.notice) await write(doc.notice, 26, { weight: 700, center: true, after: 16 });
   const cover = doc.parts[0];
-  await picture(cover, Math.min(560, ((PAGE.h - PAGE.margin - y - 40) * W) / H));
+  await picture(cover, Math.min(ratioOf(doc.aspect) >= 1 ? wide : 560, (PAGE.h - PAGE.margin - y - 40) * ratioOf(doc.aspect)));
   await flush();
 
   for (const section of doc.sections) {
     const first = section.parts[0];
     // A heading never sits alone at the foot of a page.
-    await room(first.id === "choice" || first.id === "scene-1" ? 220 : 1000);
+    const size = ratioOf(doc.aspect) >= 1 ? 800 : 480;
+    await room(first.id === "choice" || first.id === "scene-1" ? 220 : Math.min(1000, size / ratioOf(doc.aspect) + 180));
     await write(section.heading, 40, { weight: 800, color: "#c2410c", after: 12 });
     for (const part of section.parts) {
-      if (part.id !== "choice") await picture(part, 480);
+      if (part.id !== "choice") await picture(part, size);
       for (const cue of part.cues) {
         const text = cue.speaker ? `${cue.speaker}: ${cue.text}` : cue.text;
         await write(text, 32, { weight: part.id === "choice" ? 800 : 500, after: 14 });
@@ -198,7 +200,7 @@ export async function toHtml(doc: ExportDoc): Promise<string> {
   const fonts = await fontFaces(doc);
   const sections = doc.sections.map((section) => {
     const parts = section.parts.map((part) => {
-      const picture = part.id === "choice" ? "" : `<img alt="${esc(section.heading)}" src="${stillOf(doc, part, 540).toDataURL("image/jpeg", 0.86)}">`;
+      const picture = part.id === "choice" ? "" : `<img alt="${esc(section.heading)}" src="${stillOf(doc, part, ratioOf(doc.aspect) >= 1 ? 960 : 540).toDataURL("image/jpeg", 0.86)}">`;
       const lines = part.cues.map((cue) => {
         const voice = voiceFile(cue);
         const audio = voice ? `<audio controls preload="none" src="data:${voice.mime};base64,${base64(voice.data)}"></audio>` : "";
@@ -220,7 +222,7 @@ body{margin:0 auto;max-width:760px;padding:24px 16px 64px;background:#faf6f0;col
 h1{font-size:34px;line-height:1.35;margin:0 0 8px}h2{color:#c2410c;font-size:22px;margin:0 0 12px}
 section{background:#fff;border:1px solid #e7e0d6;border-radius:16px;padding:20px;margin-top:16px}
 .part{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start}.part+.part{margin-top:20px}
-.part img{width:220px;max-width:100%;border-radius:14px}.part>div{flex:1;min-width:240px}
+.part img{width:${ratioOf(doc.aspect) >= 1 ? 360 : 220}px;max-width:100%;border-radius:14px}.part>div{flex:1;min-width:240px}
 p{margin:0 0 8px}audio{display:block;width:100%;max-width:320px;height:36px;margin-bottom:14px}
 .choice{font-weight:800;border-left:5px solid #f97316;padding-left:12px}.muted{color:#57534e}
 button{font:inherit;font-weight:700;border:0;border-radius:12px;background:#f97316;color:#1c1917;padding:8px 20px;cursor:pointer}

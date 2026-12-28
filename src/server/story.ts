@@ -15,6 +15,7 @@ import {
   type Story,
   type Verdict,
 } from "@/lib/contracts";
+import { ASPECTS, isWide, LENGTH_PLAN, MAX_CAST, type AspectId, type Length } from "@/lib/format";
 import { ACTIONS, compilePlacements, RELATIONS, type Body } from "@/lib/story/compile";
 import { cleanConfusables } from "./clef";
 import { rigFor } from "./people";
@@ -74,17 +75,27 @@ const EntityPlan = z.object({
 });
 export type PlannedEntity = z.infer<typeof EntityPlan>;
 
+const Question = z.object({ speakerId: text, text: text, reask: text, safeLabel: text, unsafeLabel: text, questionEn: text, ruleEn: text, sourcePath: text.catch("") });
+
 const Spine = z.object({
   title: text,
   brief: text,
   entities: z.array(EntityPlan),
   beatsEn: z.array(text),
-  question: z.object({ speakerId: text, text: text, reask: text, safeLabel: text, unsafeLabel: text, questionEn: text, ruleEn: text, sourcePath: text.catch("") }),
+  question: Question,
   endingsEn: z.object({ safe: text, unsafe: text }),
   scene1: Sem,
 });
 export type SpineData = z.infer<typeof Spine>;
 
+/** A later chapter of a longer story, written after the listener's choice. */
+const Chapter = z.object({
+  entities: z.array(EntityPlan).catch([]),
+  scenes: z.array(Sem),
+  question: Question,
+  endingsEn: z.object({ safe: text, unsafe: text }),
+});
+export type Act = z.infer<typeof Chapter>;
 const Middle = z.object({ scenes: z.array(Sem) });
 const Endings = z.object({ safe: z.array(Sem), unsafe: z.array(Sem) });
 export type EndingsData = z.infer<typeof Endings>;
@@ -101,6 +112,20 @@ export interface Session {
   middle?: Semantic[];
   endings?: EndingsData;
   i18n?: Partial<Record<Lang, Record<string, string>>>;
+  /** Project setup. Missing means the original short 9:16 story. */
+  aspect?: AspectId;
+  length?: Length;
+}
+
+/** Tells the writer what shape it is composing for. Empty for the original 9:16 stage. */
+function staging(session: Session): string {
+  const id = session.aspect ?? "9:16";
+  if (id === "9:16") return "";
+  return `\n- CANVAS: the picture is ${ASPECTS[id].phrase}. ${
+    isWide(id)
+      ? "Compose for its width: set actors side by side, let them travel across with move_to, and do not stack more than two with on or above."
+      : "Compose for a taller picture: at most 3 actors side by side."
+  }`;
 }
 
 /** Strict mode wants plain structure; length and range rules are checked here by zod instead. */
@@ -114,7 +139,7 @@ function strictSchema(schema: z.ZodType): Record<string, unknown> {
 }
 
 /** Cache, reserve, call, validate. One retry with a smaller request, then give up. */
-async function generate<T>(key: Key, name: string, schema: z.ZodType<T>, system: string, user: string, check: (v: T) => string | null): Promise<T> {
+async function generate<T>(key: Key, name: string, schema: z.ZodType<T>, system: string, user: string, check: (v: T) => string | null, maxTokens = 2800): Promise<T> {
   const hash = hashOf(STORY_MODEL, PROMPT_VERSION, { name }, [system, user]);
   const hit = await cacheGet<T>(hash);
   if (hit) return hit;
@@ -130,7 +155,7 @@ async function generate<T>(key: Key, name: string, schema: z.ZodType<T>, system:
         schema: strictSchema(schema),
         format: "object",
         // Good answers use 600-1500 tokens; a lower cap ends a runaway sooner.
-        maxTokens: 2800,
+        maxTokens,
         temperature: attempt ? 0.3 : 0.5,
       });
       const value = schema.parse(raw);
@@ -237,17 +262,22 @@ export function tidy(v: SpineData): void {
 export async function makeSpine(key: Key, session: Session): Promise<SpineData> {
   const lang = session.language;
   const rules = session.extraction?.rules ?? [];
-  const system = `${base(lang)}
+  const plan = LENGTH_PLAN[session.length ?? "short"];
+  const longer =
+    plan.chapters > 1
+      ? `\n- This is chapter 1 of ${plan.chapters} in a longer branching story. Do not resolve the story. The question is the first turning point: each choice must send the story a clearly different way. Build a broad world of at least 6 entities, with allies, obstacles and signature items.`
+      : "";
+  const system = `${base(lang)}${staging(session)}
 
 TASK: plan the whole story, then write scene 1.
-- entities: every person, creature and object that will ever appear, including in both endings. Whoever and whatever the idea names is in the list and keeps the role the idea gives it. At most 8. Later calls cannot add any.
+- entities: every person, creature and object that will ever appear, including in both endings. Whoever and whatever the idea names is in the list and keeps the role the idea gives it. At most ${plan.cast}. ${plan.chapters > 1 ? "Later chapters may add a few more." : "Later calls cannot add any."}
 - kind: "human" for every person (child, parent, nurse, farmer, shopkeeper), "creature" for animals and imaginary beings, "object" for things. age is "child" for children.
 - nameEn: the common English noun for what it is (for example "peacock", "child", "bicycle"). nameLocal: the same name written in the story's language and script.
 - At most 3 with hero=true; 1 or 2 of the heroes appear in scene1. Backdrops are not entities.
 - id: short lowercase English word. descriptionEn: what it looks like, concrete and drawable. confusablesEn: exactly 4 clearly different things a drawing of it could be mistaken for; never a synonym, breed, kind or young of the same thing (for "dog" not "puppy"), and never a same-family silhouette cousin (not "turkey" for peacock, "banjo" for sitar, "cup" for bucket, "vase" for clay pot, "goat" for buffalo, "rhinoceros" for elephant). size: small (hand-held), medium (person-sized), large (vehicle, tree, big animal).
 - beatsEn: exactly 3 one-sentence beats. Beat 3 ends in a clear dilemma.
 - question: a character (speakerId) asks the listener what to do after scene 3. text is the question and names the actual dilemma (never only "what should we do?"), reask a gentler second try. safeLabel and unsafeLabel are two short button answers (under 40 characters) to exactly the question in text: its two choices, in equal tone, neither hinting which is wise. ruleEn states what makes an answer safe. safeLabel must be what a careful adult would truly advise in real life for this exact situation, and unsafeLabel must be genuinely riskier or unkinder: check the physics and the danger before assigning them (moving a pan OFF a flame is safe, not unsafe). Never offer two equally safe choices.
-- endingsEn: what happens after a safe and after an unsafe answer. The unsafe ending is gentle: a mishap and a lesson, nobody is badly hurt.${
+- endingsEn: what happens after a safe and after an unsafe answer. The unsafe ending is gentle: a mishap and a lesson, nobody is badly hurt.${longer}${
     rules.length
       ? `
 
@@ -261,9 +291,9 @@ SAFETY DRILL: use ONLY the facts in the rules below. Do not invent hazards, inju
   const spine = await generate(key, "spine", Spine, system, user, (v) => {
     tidy(v);
     // The model sometimes lists a character twice; keeping the first is enough.
-    v.entities = v.entities.filter((e, i) => v.entities.findIndex((o) => o.id === e.id) === i).slice(0, 8);
+    v.entities = v.entities.filter((e, i) => v.entities.findIndex((o) => o.id === e.id) === i).slice(0, plan.cast);
     const ids = new Set(v.entities.map((e) => e.id));
-    if (!v.entities.length) return "1 to 8 entities";
+    if (!v.entities.length) return `1 to ${plan.cast} entities`;
     if (ids.has("narrator")) return "narrator is not an entity";
     if (v.entities.some((e) => !/^[a-z0-9][a-z0-9-]{0,30}$/i.test(e.id))) return "ids must be short plain words";
     const heroes = v.entities.filter((e) => e.hero).map((e) => e.id);
@@ -272,7 +302,7 @@ SAFETY DRILL: use ONLY the facts in the rules below. Do not invent hazards, inju
     if (!ids.has(v.question.speakerId)) return "question.speakerId is not an entity";
     const q = v.question;
     return wrongLanguage(lang, [q.text, q.reask, q.safeLabel, q.unsafeLabel]) ?? checkScene(v.scene1, ids, lang);
-  });
+  }, plan.cast > 8 ? 4200 : 2800);
   // Backstop: a person tagged as a creature would be drawn by the model instead of the reviewed rig.
   // In an English story the model sometimes writes name tags in another script.
   groundSources([spine.scene1], session, 0);
@@ -340,7 +370,7 @@ export function middleScenes(key: Key, id: string, session: Session): Promise<Se
       key,
       "middle",
       Middle,
-      `${base(session.language)}\n\nTASK: write scenes 2 and 3 (exactly 2 scenes) following the frozen plan. Do not add entities. Each scene moves the story on: never repeat a line from an earlier scene. Scene 3 leads into the question but does not ask or answer it.${session.mode === "drill" ? DRILL_TASK : ""}`,
+      `${base(session.language)}${staging(session)}\n\nTASK: write scenes 2 and 3 (exactly 2 scenes) following the frozen plan. Do not add entities. Each scene moves the story on: never repeat a line from an earlier scene. Scene 3 leads into the question but does not ask or answer it.${session.mode === "drill" ? DRILL_TASK : ""}`,
       [rulesBlock(session), frozen(spine)].filter(Boolean).join("\n\n"),
       (v) => {
         // A scene too many is trimmed here rather than paid for again.
@@ -362,17 +392,18 @@ export function middleScenes(key: Key, id: string, session: Session): Promise<Se
   });
 }
 
-export function endingScenes(key: Key, id: string, session: Session): Promise<EndingsData> {
+/** `field` and `history` are used by longer stories, where the endings follow one path through the chapters. */
+export function endingScenes(key: Key, id: string, session: Session, field = "endings", history = ""): Promise<EndingsData> {
   if (session.endings) return Promise.resolve(session.endings);
-  return once(`b2:${id}`, async () => {
+  return once(`b2:${id}:${field}`, async () => {
     const spine = session.spine!;
     const ids = new Set(spine.entities.map((e) => e.id));
     const out = await generate(
       key,
       "endings",
       Endings,
-      `${base(session.language)}\n\nTASK: write both endings following the frozen plan: "safe" is exactly 2 scenes, "unsafe" is exactly 2 scenes. Do not add entities. Do not contradict the question or ruleEn.${session.mode === "drill" ? DRILL_TASK : ""}`,
-      [rulesBlock(session), frozen(spine)].filter(Boolean).join("\n\n"),
+      `${base(session.language)}${staging(session)}\n\nTASK: write both endings following the frozen plan: "safe" is exactly 2 scenes, "unsafe" is exactly 2 scenes. Do not add entities. Do not contradict the question or ruleEn.${session.mode === "drill" ? DRILL_TASK : ""}`,
+      [rulesBlock(session), frozen(spine), history].filter(Boolean).join("\n\n"),
       (v) => {
         [v.safe, v.unsafe] = [v.safe.slice(0, 2), v.unsafe.slice(0, 2)];
         [...v.safe, ...v.unsafe].forEach((s) => onlyCast(s, ids));
@@ -386,7 +417,7 @@ export function endingScenes(key: Key, id: string, session: Session): Promise<En
       await checkAgainstSource(key, session, out);
       stopAndCheck(session, out, STOP_LINE[session.language]);
     }
-    await patchSession(id, { endings: out });
+    await patchSession(id, { [field]: out });
     return out;
   });
 }
@@ -512,7 +543,7 @@ async function unfaithful(key: Key, pairs: [k: string, source: string, out: stri
 }
 
 /** Strings in `lang`, translating with Sarvam Translate only what is missing. */
-export async function stringsIn(key: Key, id: string, session: Session, lang: Lang, wanted?: (k: string) => boolean): Promise<Record<string, string>> {
+export async function stringsIn(key: Key, id: string, session: Session, lang: Lang, wanted?: (k: string) => boolean, field = "i18n"): Promise<Record<string, string>> {
   const source = baseStrings(session);
   if (lang === session.language) return source;
   const have = { ...(session.i18n?.[lang] ?? {}) };
@@ -570,7 +601,7 @@ export async function stringsIn(key: Key, id: string, session: Session, lang: La
   }
 
   session.i18n = { ...session.i18n, [lang]: have };
-  if (missing.length) await patchSession(id, { i18n: session.i18n });
+  if (missing.length) await patchSession(id, { [field]: session.i18n });
   return { ...source, ...have };
 }
 
@@ -695,3 +726,58 @@ export const STOP_LINE: Record<Lang, string> = {
 };
 
 export const verdictIds = (v: Verdict) => [`${v}1`, `${v}2`];
+
+/* ---------- later chapters ---------- */
+
+/** Writes the chapter that follows a choice. `history` is the story as it has been played so far. */
+export function writeChapter(key: Key, id: string, session: Session, code: string, history: string): Promise<Act> {
+  const field = `act:${code}`;
+  const held = (session as unknown as Record<string, Act | undefined>)[field];
+  if (held) return Promise.resolve(held);
+  return once(`${field}:${id}`, async () => {
+    const spine = session.spine!;
+    const lang = session.language;
+    const plan = LENGTH_PLAN[session.length ?? "short"];
+    const number = code.length + 1;
+    const known = new Set(spine.entities.map((e) => e.id));
+    const room = Math.max(0, Math.min(plan.newPerChapter, MAX_CAST - spine.entities.length));
+    const last = number === plan.chapters;
+    const act = await generate(
+      key,
+      "chapter",
+      Chapter,
+      `${base(lang)}${staging(session)}
+
+TASK: write chapter ${number} of ${plan.chapters} of a branching story. The listener has just made a choice. This chapter must follow from that choice: it changes what happens, the conflict and how characters react. Never repeat an earlier line.
+- scenes: exactly 3. Scene 1 shows the direct result of the choice. Scene 3 leads into the new question but does not ask or answer it.
+- entities: ONLY newcomers, at most ${room} (an ally, an obstacle or a signature item that appears in these scenes), with new ids. Same fields as the existing cast: kind "human", "creature" or "object"; hero false; nameEn a common English noun; nameLocal in the story's script; confusablesEn 4 different things.
+- question: a character (speakerId) asks the listener what to do after scene 3. It names the actual new dilemma. safeLabel and unsafeLabel are two short button answers (under 40 characters), in equal tone, that lead to clearly different directions; safeLabel is what a careful, kind adult would advise. ruleEn states what makes an answer safe.
+- endingsEn: what would follow a safe and an unsafe answer. ${last ? "This is the final choice: these must bring the whole story to a satisfying finish." : "The story continues after this."} Gentle: nobody is badly hurt.`,
+      history,
+      (v) => {
+        v.scenes = v.scenes.slice(0, 3);
+        const fresh: PlannedEntity[] = [];
+        for (const e of v.entities) {
+          e.id = e.id.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24);
+          e.hero = false;
+          if (e.id && e.id !== "narrator" && !known.has(e.id) && !fresh.some((f) => f.id === e.id) && fresh.length < room) fresh.push(e);
+        }
+        v.entities = fresh;
+        const ids = new Set([...known, ...fresh.map((e) => e.id)]);
+        v.scenes.forEach((s) => onlyCast(s, ids));
+        if (v.scenes.length !== 3) return "exactly 3 scenes";
+        if (!ids.has(v.question.speakerId)) v.question.speakerId = spine.entities.find((e) => e.hero)?.id ?? spine.entities[0].id;
+        const q = v.question;
+        return wrongLanguage(lang, [q.text, q.reask, q.safeLabel, q.unsafeLabel]) ?? v.scenes.map((s) => checkScene(s, ids, lang)).find(Boolean) ?? null;
+      },
+      3600,
+    );
+    act.entities = act.entities.map((e) => {
+      // Confusables are only used by the hero check, which newcomers skip.
+      const nameLocal = lang === "en" ? e.nameEn.charAt(0).toUpperCase() + e.nameEn.slice(1) : e.nameLocal;
+      return { ...e, nameLocal, kind: PERSON.test(e.nameEn.trim()) ? ("human" as const) : e.kind };
+    });
+    await patchSession(id, { [field]: act });
+    return act;
+  });
+}

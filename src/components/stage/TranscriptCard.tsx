@@ -31,7 +31,7 @@ async function copy(text: string): Promise<boolean> {
 /** The captions as a page: grows with the story and follows the line being spoken. */
 export function TranscriptCard({ onJump }: { onJump?: () => void }) {
   const state = useApp();
-  const { language, translating, error, path } = state;
+  const { language, translating, error, path, chapter } = state;
   const sections = buildTranscript(state);
   const active = activeRowKey(state);
   const total = sections.reduce((n, s) => n + s.rows.length, 0);
@@ -72,7 +72,7 @@ export function TranscriptCard({ onJump }: { onJump?: () => void }) {
 
   const go = (row: TranscriptRow) => {
     setFollow(true);
-    engine.seekLine(row.slot, row.lineId);
+    engine.seekLine(row.slot, row.lineId, row.chapter);
     onJump?.();
   };
 
@@ -126,7 +126,7 @@ export function TranscriptCard({ onJump }: { onJump?: () => void }) {
               <ul>
                 {section.rows.map((row) => {
                   const on = row.key === active;
-                  const usable = canSeek && (row.slot.startsWith("ending") ? path !== null : true);
+                  const usable = canSeek && (row.slot.startsWith("ending") && row.chapter === chapter ? path !== null : true);
                   return (
                     <li key={row.key} data-key={row.key}>
                       <button

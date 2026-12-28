@@ -1,3 +1,4 @@
+import type { AspectId, Length } from "../format";
 import type { Answer, Extraction, Lang, Mode, Scene, Slot, Story, Verdict } from "../contracts";
 
 export type Phase =
@@ -29,6 +30,15 @@ export interface Toast {
   until?: number;
 }
 
+/** One chapter of a longer story, kept so it can be replayed or branched again. */
+export interface Chapter {
+  /** The choices that led here: "", "s", "su"... */
+  code: string;
+  story: Story;
+  slotScene: Partial<Record<Slot, string>>;
+  verdict: Verdict | null;
+}
+
 export interface AppState {
   phase: Phase;
   origin: Origin | null;
@@ -45,6 +55,18 @@ export interface AppState {
   /** Speech input ran out mid-story: the choice buttons carry on alone. */
   voiceOff: boolean;
   online: boolean;
+
+  /** Project setup, chosen before the stage opens. */
+  aspect: AspectId;
+  length: Length;
+  /** A name the maker typed. Null means the story's own title is used. */
+  projectName: string | null;
+  /** The chapter on stage, how many there are, and every one reached. Short stories have one. */
+  chapter: number;
+  totalChapters: number;
+  book: Chapter[];
+  /** True while the next chapter is being written. */
+  writing: boolean;
 
   brief: { title: string; brief: string; sample: boolean } | null;
   story: Story | null;
@@ -117,6 +139,13 @@ export const initialState: AppState = {
   exhausted: false,
   voiceOff: false,
   online: true,
+  aspect: "9:16",
+  length: "short",
+  projectName: null,
+  chapter: 0,
+  totalChapters: 1,
+  book: [],
+  writing: false,
   brief: null,
   story: null,
   language: null,
@@ -174,6 +203,8 @@ const FLOW = {
   UNCLEAR_AGAIN: { judging: "answering" },
   RESOLVE: { judging: "ending" },
   FINISH: { ending: "done" },
+  /** A midway choice leads on to the next chapter. */
+  NEXT_ACT: { judging: "playing" },
   TO_SCENE: { playing: "playing", question: "playing", answering: "playing", ending: "playing", done: "playing" },
   TO_QUESTION: { question: "question", answering: "question", ending: "question", done: "question" },
   TO_ENDING: { ending: "ending", done: "ending" },
@@ -210,6 +241,9 @@ export function reducer(state: AppState, action: Action): AppState {
   if (!phase) return state;
   return { ...state, ...action.patch, phase };
 }
+
+/** The name shown everywhere: the maker's own, else the story's title. */
+export const titleOf = (s: Pick<AppState, "projectName" | "brief">): string | null => s.projectName ?? s.brief?.title ?? null;
 
 /** Which of the five steps the story is on. */
 export function stepIndex(phase: Phase): number {

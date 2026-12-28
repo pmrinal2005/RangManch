@@ -134,6 +134,36 @@ try {
   const said = [...lines(u1), ...lines(u2)].join(" ");
   check("no consequence stated: 'Stop, check the rule.' and the whole rule, nothing invented", lines(u1)[0] === "Stop, check the rule." && said === `Stop, check the rule. ${RULES[1].text}` && u1.noConsequence, said);
 
+  console.log("\n# Longer stories: a choice writes the next chapter");
+  ip = "10.1.1.9";
+  const big = await post("brief", formOf({ mode: "open", text: "a long peacock tale", aspect: "16:9", length: "medium" }));
+  check("medium story has 3 chapters", big.body.chapters === 3, JSON.stringify(big.body));
+  const bid = big.body.storyId;
+  await post("spine", { storyId: bid, language: "en" });
+  check("the writer is told the canvas shape", sent("/v2/chat/completions").some((e) => e.json.messages[0].content.includes("wide 16:9 landscape") && e.json.messages[0].content.includes("chapter 1 of 3")));
+  for (const part of ["scene-1", "scene-2", "question"]) await post("scenes", { storyId: bid, language: "en", part });
+  await post("answer", formOf({ storyId: bid, choice: "safe", chapter: "" }));
+  const two = await post("chapter", { storyId: bid, language: "en", trail: ["safe"] });
+  check("chapter 2: three scenes and a new question", two.status === 200 && two.body.scenes.length === 4 && two.body.story.question.text === "Chapter 2: which way?" && two.body.scenes[0].id === "ps-s1", JSON.stringify(two).slice(0, 300));
+  check("the cast grows", two.body.story.entities.length === 4, JSON.stringify(two.body.story?.entities?.map((e) => e.id)));
+  const other = await post("chapter", { storyId: bid, language: "en", trail: ["unsafe"] });
+  check("the other choice leads somewhere else", other.body.scenes[0].id === "pu-s1" && other.body.story.entities.at(-1).id === "fox2d", JSON.stringify(other.body).slice(0, 200));
+  const fox = await post("asset", { storyId: bid, assetId: "fox2c" });
+  check("a newcomer can be drawn", fox.status === 200, JSON.stringify(fox).slice(0, 200));
+  const heardNow = await post("answer", formOf({ storyId: bid, audio: clip("call someone"), chapter: "s" }));
+  check("a spoken answer is judged against that chapter's question", heardNow.body.verdict === "safe" && sent("/speech-to-text").at(-1).form.keyterms[0].toLowerCase().includes("fox2c"), JSON.stringify(heardNow.body));
+  const three = await post("chapter", { storyId: bid, language: "en", trail: ["safe", "safe"] });
+  check("chapter 3 follows the path", three.body.scenes?.[0].id === "pss-s1" && three.body.story.entities.length === 5, JSON.stringify(three).slice(0, 200));
+  const fin = await post("chapter", { storyId: bid, language: "en", trail: ["safe", "safe", "unsafe"] });
+  check("the last choice brings two ending scenes", fin.status === 200 && fin.body.scenes.map((x) => x.id).join() === "pss-unsafe1,pss-unsafe2", JSON.stringify(fin).slice(0, 300));
+  const all = [...two.body.scenes, ...three.body.scenes, ...fin.body.scenes].map((x) => x.id);
+  const tr = await post("translate", { storyId: bid, language: "hi", sceneIds: ["s1", ...all], chapter: "ss", chapters: ["", "s", "ss"] });
+  check("translation covers every chapter", tr.status === 200 && tr.body.scenes.length === all.length + 1 && tr.body.chapters.length === 3 && tr.body.story.question.reaskId === "pss-re", JSON.stringify(tr).slice(0, 300));
+  const voice = await post("tts", { storyId: bid, language: "hi", lineId: "ps-s1a", text: "x", speaker: "fox2c" });
+  check("voices for later chapters", voice.status === 200 && Boolean(voice.body.audioBase64), JSON.stringify(voice).slice(0, 200));
+  const bad = await post("chapter", { storyId: id, language: "en", trail: ["safe"] });
+  check("a short story has no chapters", bad.status === 422, JSON.stringify(bad));
+
   console.log("\n# Quota");
   psql("rm_verify", "update rm_usage set credits = 60 where scope = 'global'");
   ip = "10.1.1.3";

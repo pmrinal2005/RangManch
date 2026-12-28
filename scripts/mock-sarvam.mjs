@@ -117,7 +117,17 @@ export function startMock(port) {
           if (json.response_format.json_schema?.name === "drawing") out = drawing(user.includes("mistaken for \"") ? "repaired" : "first");
           else if (system.startsWith("You name a short storybook")) out = { title: "Peacock and crow", brief: "A peacock and a crow." };
           else if (system.includes("plan the whole story")) out = system.includes("SAFETY DRILL") ? drillSpine : openSpine;
-          else {
+          else if (json.messages[0].content.includes("TASK: write chapter")) {
+            const n = (system.match(/write chapter (\d+)/) ?? [])[1];
+            // One newcomer per chapter, different on each road.
+            const who = `fox${n}${user.includes("(daring): ") && user.lastIndexOf("(daring): ") > user.lastIndexOf("(careful): ") ? "d" : "c"}`;
+            out = {
+              entities: [entity(who, "creature", false)],
+              scenes: [scene(who, `Chapter ${n} begins.`), scene("crow", `Chapter ${n} goes on.`), scene(who, `Chapter ${n} turns.`)],
+              question: { ...openSpine.question, speakerId: who, text: `Chapter ${n}: which way?` },
+              endingsEn: openSpine.endingsEn,
+            };
+          } else {
             const drill = user.includes("Rules from the page");
             const who = drill ? "worker" : "crow";
             if (system.includes("write scenes 2 and 3"))

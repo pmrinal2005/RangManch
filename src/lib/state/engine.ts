@@ -9,6 +9,7 @@ import {
   AnswerResponse,
   AssetResponse,
   BriefResponse,
+  ChapterResponse,
   checkAssetRefs,
   checkSceneRefs,
   checkStoryRefs,
@@ -27,13 +28,14 @@ import {
   type Story,
   type Verdict,
 } from "../contracts";
+import { cleanName, FRAMES, rememberAspect, type AspectId, type Length } from "../format";
 import { loadStageFont, stageFont } from "../fonts";
 import { CAPTION_SIZE, drawAssetSquare } from "../render/draw";
 import { clearLayoutCache } from "../render/layout";
 import { drawWide } from "../render/poster";
 import { isDrawable, prepareAsset, SKETCH_MS, type AssetMap, type PreparedAsset } from "../render/sketch";
 import { getApiKey } from "../storage/apiKey";
-import { loadRecent, saveRecent, type RecentRecord } from "../storage/recents";
+import { loadRecent, saveRecent, saveShowcaseName, showcaseName, updateRecent, type RecentRecord } from "../storage/recents";
 import { CAPTION_SCALE, settings } from "../storage/settings";
 import { S } from "../strings";
 import {
@@ -41,6 +43,8 @@ import {
   initialState,
   isLoading,
   reducer,
+  titleOf,
+  type Chapter,
   type Action,
   type AppState,
   type AssetStatus,
@@ -75,7 +79,18 @@ const EMPTY_STORY: Story = {
 interface Version {
   story: Story;
   scenes: Record<string, Scene>;
+  /** Longer stories: each chapter's story in this language. */
+  chapters?: Story[];
 }
+
+/** What the Project Setup screen decides. */
+export interface Setup {
+  name: string;
+  aspect: AspectId;
+  length: Length;
+}
+
+const codeOf = (book: Chapter[]) => book.map((c) => c.verdict?.[0] ?? "").join("");
 
 /** A finished story: a showcase, or one saved on this device. It never calls the server. */
 interface StillSource {
@@ -108,7 +123,8 @@ export class StoryEngine {
   private clips = new Map<string, Clip | null>();
   private raw = new Map<string, Promise<ArrayBuffer | null>>();
   private versions = new Map<Lang, Version>();
-  private endings: Partial<Record<Verdict, [string, string]>> = {};
+  /** Ending scene ids by chapter code and verdict. */
+  private endings: Partial<Record<string, [string, string]>> = {};
   private seen = new Set<string>();
   private lateRepairs = new Map<string, PreparedAsset>();
   private still: StillSource | null = null;
@@ -221,11 +237,14 @@ export class StoryEngine {
   }
 
   /** Reader choices that shape the picture but not the story. */
-  private look(): Pick<Timeline, "captionSize" | "reduced"> {
-    // Never below 22 CSS pixels, however narrow the stage is.
-    const readable = (22 * 360) / Math.max(200, this.stageWidth);
+  private look(): Pick<Timeline, "captionSize" | "reduced" | "frame"> {
+    const frame = FRAMES[this.state.aspect];
+    const tall = frame.id === "9:16";
+    // Never below 22 CSS pixels on the tall stage. Short, wide pictures on a phone have less room to give.
+    const floor = tall ? 22 : Math.min(22, Math.max(13, this.stageWidth * 0.045));
+    const readable = (floor * frame.w) / Math.max(200, this.stageWidth);
     const size = Math.max(CAPTION_SIZE, readable) * CAPTION_SCALE[settings.get().captionSize];
-    return { captionSize: Math.min(44, size), reduced: this.reduced };
+    return { captionSize: Math.min(tall ? 44 : Math.min(44, frame.h * 0.085), size), reduced: this.reduced, frame };
   }
   setStageWidth(cssWidth: number) {
     if (Math.abs(cssWidth - this.stageWidth) < 1) return;
@@ -244,7 +263,7 @@ export class StoryEngine {
   get generating(): boolean {
     const { origin, error, phase, slots } = this.state;
     if (origin !== "live" || error || phase === "home") return false;
-    return isLoading(phase) || Object.values(slots).includes("drawing");
+    return this.state.writing || isLoading(phase) || Object.values(slots).includes("drawing");
   }
 
   /** Every link asks here first, so a story in progress is never lost by accident. */
@@ -360,11 +379,12 @@ export class StoryEngine {
 
   /* ---------- live story ---------- */
 
-  async submitIdea(idea: { audio: Blob; hint?: string } | { text: string }) {
-    if (!this.flow("SEND", { origin: "live", mode: "open", error: false, composerNote: null, choiceOrder: this.shuffled(), launch: "composer" })) return;
+  async submitIdea(idea: { audio: Blob; hint?: string } | { text: string }, setup: Setup) {
+    const chosen = { aspect: setup.aspect, length: setup.length, projectName: cleanName(setup.name) || null };
+    if (!this.flow("SEND", { origin: "live", mode: "open", error: false, composerNote: null, choiceOrder: this.shuffled(), launch: "composer", ...chosen })) return;
     // The words stay in the box until a story actually starts, so nothing typed is ever lost.
     if ("text" in idea) this.patch({ draft: idea.text });
-    this.lastTry = () => void this.submitIdea(idea);
+    this.lastTry = () => void this.submitIdea(idea, setup);
     void this.player.unlock();
     this.home = NEW_STORY;
     this.openEmptyStage();
@@ -377,6 +397,8 @@ export class StoryEngine {
     );
     const form = new FormData();
     form.set("mode", "open");
+    form.set("aspect", setup.aspect);
+    form.set("length", setup.length);
     if ("audio" in idea) {
       const ext = idea.audio.type.includes("mp4") ? "m4a" : idea.audio.type.includes("ogg") ? "ogg" : "webm";
       form.set("audio", idea.audio, `idea.${ext}`);
@@ -407,8 +429,9 @@ export class StoryEngine {
       this.patch({ remaining: brief.remainingStories });
       await loadStageFont(brief.language, brief.title);
       if (signal.aborted) return;
-      this.flow("BRIEF_OK", { brief: { title: brief.title, brief: brief.brief, sample: brief.sample }, language: brief.language });
-      this.showTitle(brief.title, brief.brief, brief.language);
+      this.flow("BRIEF_OK", { brief: { title: brief.title, brief: brief.brief, sample: brief.sample }, language: brief.language, totalChapters: brief.chapters });
+      if (setup.length !== "short" && brief.chapters === 1) this.toast(S.toast.sampleShort);
+      this.showTitle(this.state.projectName ?? brief.title, brief.brief, brief.language);
       await this.runSpine(brief.storyId, brief.language, signal);
     } catch (e) {
       this.fail(e);
@@ -416,10 +439,11 @@ export class StoryEngine {
   }
 
   /** The drill stays on its own page: the stage is its third card. */
-  async submitRules(extraction: Extraction) {
+  async submitRules(extraction: Extraction, setup: Setup) {
     if (this.state.phase !== "home") this.reset();
-    if (!this.flow("SEND_RULES", { origin: "live", mode: "drill", source: extraction, error: false, choiceOrder: this.shuffled(), launch: null })) return;
-    this.lastTry = () => void this.submitRules(extraction);
+    const chosen = { aspect: setup.aspect, projectName: cleanName(setup.name) || null };
+    if (!this.flow("SEND_RULES", { origin: "live", mode: "drill", source: extraction, error: false, choiceOrder: this.shuffled(), launch: null, ...chosen })) return;
+    this.lastTry = () => void this.submitRules(extraction, setup);
     void this.player.unlock();
     this.home = "/drill";
     this.openEmptyStage();
@@ -470,7 +494,7 @@ export class StoryEngine {
   }
 
   private async runSpine(storyId: string, language: Lang | null, signal: AbortSignal, ruleIds?: string[]) {
-    const c = this.api("spine", { storyId, language, ruleIds });
+    const c = this.api("spine", { storyId, language, ruleIds, ...(ruleIds ? { aspect: this.state.aspect } : {}) });
     const { story } = await call(c.path, c.body, SpineResponse, c.opts);
     if (signal.aborted) return;
     const problems = checkStoryRefs(story);
@@ -493,7 +517,7 @@ export class StoryEngine {
       slots: { ...IDLE_SLOTS, "scene-1": "drawing" },
     });
     const xs = heroes.length === 1 ? [180] : heroes.length === 2 ? [114, 250] : [80, 180, 286];
-    if (!this.timeline.prelude?.title) this.showTitle(story.title, story.brief, story.language);
+    if (!this.timeline.prelude?.title) this.showTitle(this.state.projectName ?? story.title, story.brief, story.language);
     this.timeline = {
       ...this.timeline,
       scene: {
@@ -692,10 +716,10 @@ export class StoryEngine {
   }
 
   /** Adds scenes after checking their references. They stay off the timeline until a slot points at them. */
-  private learnScenes(scenes: Scene[]) {
+  private learnScenes(scenes: Scene[], story = this.story) {
     const byId = { ...this.state.scenes };
     for (const scene of scenes) {
-      const bad = checkSceneRefs(this.story, scene);
+      const bad = checkSceneRefs(story, scene);
       if (bad.length) {
         console.warn("[rangmanch] scene has broken references:", bad.join("; "));
         throw new ApiError("bad-response", "scenes", bad[0]);
@@ -771,8 +795,8 @@ export class StoryEngine {
       this.seen.add(id);
     }
     for (const id of Object.keys(this.assets)) if (!(id in arrivals)) arrivals[id] = PRESENT;
-    const { captionSize, reduced } = this.look();
-    return { ...buildTimeline(scene, story, clips, { font: stageFont(lang), arrivals, reduced, captions: this.state.captions }), lang, captionSize };
+    const { captionSize, reduced, frame } = this.look();
+    return { ...buildTimeline(scene, story, clips, { font: stageFont(lang), arrivals, reduced, captions: this.state.captions }), lang, captionSize, frame };
   }
 
   private enter(slot: Slot) {
@@ -905,6 +929,7 @@ export class StoryEngine {
         form.set("storyId", this.story.id);
         form.set("language", String(this.state.language));
         form.set("attempt", String(this.state.ask));
+        if (this.state.totalChapters > 1) form.set("chapter", codeOf(this.state.book.slice(0, this.state.chapter)));
         if ("choice" in reply) form.set("choice", reply.choice);
         else form.set("audio", reply.audio, reply.audio.type.includes("mp4") ? "answer.m4a" : "answer.webm");
         const c = this.api("answer", form);
@@ -924,14 +949,21 @@ export class StoryEngine {
         return;
       }
       this.patch({ answer: result, chosen: verdict, path: verdict === this.state.path ? verdict : null });
+      if (this.state.chapter < this.state.totalChapters - 1) {
+        await this.nextChapter(verdict, result, signal);
+        return;
+      }
       await Promise.all([this.loadEndings(verdict, signal), delay(result.heardEnglish ? 1900 : 700, signal)]);
       if (signal.aborted) return;
       this.stopThinking();
+      const { book, chapter } = this.state;
+      if (book[chapter]) this.patch({ book: book.map((c, i) => (i === chapter ? { ...c, verdict } : c)) });
       this.flow("RESOLVE", { path: verdict });
       this.enter("ending-1");
     } catch (e) {
       if (signal.aborted) return;
       this.stopThinking();
+      this.patch({ writing: false });
       if (e instanceof ApiError && e.kind === "quota") {
         // Speech costs credits, buttons do not. Only a missing ending ends the story.
         if ("audio" in reply) {
@@ -946,6 +978,123 @@ export class StoryEngine {
     }
   }
 
+  /* ---------- chapters ---------- */
+
+  /** The chapter on stage, as it will be kept. The first one is made on the first choice. */
+  private currentChapter(verdict: Verdict | null): Chapter {
+    const { book, chapter, slotScene } = this.state;
+    const main = Object.fromEntries(MAIN_SLOTS.map((s) => [s, slotScene[s]]));
+    const held = book[chapter];
+    const code = held?.code ?? codeOf(book.slice(0, chapter));
+    // The endings belong to the last chapter and are remembered so it can be revisited.
+    const ends = slotScene["ending-1"] ? { "ending-1": slotScene["ending-1"], "ending-2": slotScene["ending-2"] } : {};
+    return { code, story: this.story, slotScene: { ...main, ...ends }, verdict: verdict ?? held?.verdict ?? null };
+  }
+
+  /** A midway choice: go on to the chapter it leads to, writing it first if this is a new road. */
+  private async nextChapter(verdict: Verdict, answer: Answer, signal: AbortSignal) {
+    const { chapter, book } = this.state;
+    const done = this.currentChapter(verdict);
+    const trail = [...book.slice(0, chapter).map((c) => c.verdict as Verdict), verdict];
+    const known = book[chapter]?.verdict === verdict ? book[chapter + 1] : undefined;
+    let shelf: Chapter[];
+    if (known) shelf = book.map((c, i) => (i === chapter ? done : c));
+    else {
+      // A finished story holds only the road that was taken.
+      if (this.still) throw new ApiError("unavailable", "chapter");
+      this.patch({ writing: true });
+      const c = this.api("chapter", { storyId: this.story.id, language: this.state.language, trail });
+      const res = await call(c.path, c.body, ChapterResponse, c.opts);
+      if (signal.aborted) return;
+      const problems = checkStoryRefs(res.story);
+      const slotScene = Object.fromEntries(res.scenes.map((s) => [s.slot, s.id]));
+      if (problems.length || MAIN_SLOTS.some((s) => !slotScene[s])) throw new ApiError("bad-response", "chapter", problems[0]);
+      this.learnScenes(res.scenes, res.story);
+      // Another road replaces everything that followed this choice.
+      shelf = [...book.slice(0, chapter), done, { code: codeOf([...book.slice(0, chapter), done]), story: res.story, slotScene, verdict: null }];
+    }
+    await delay(answer.heardEnglish ? 1500 : 500, signal);
+    this.stopThinking();
+    this.hearSlots(MAIN_SLOTS.length);
+    this.patch({ writing: false });
+    this.stageChapter(shelf, chapter + 1, "NEXT_ACT");
+  }
+
+  /** Puts a chapter on the stage and readies its voices, scene by scene. */
+  private stageChapter(book: Chapter[], index: number, event: FlowEvent) {
+    const next = book[index];
+    const slots = { ...IDLE_SLOTS, "scene-1": "drawing", "scene-2": "drawing", "scene-3": "drawing", question: "drawing" } as Record<Slot, SlotStatus>;
+    // Voices already here need no waiting, so a chapter seen before opens at once.
+    for (const slot of MAIN_SLOTS) {
+      const scene = this.state.scenes[next.slotScene[slot] as string];
+      if (scene?.lines.every((l) => this.clips.has(this.clipKey(l.id)))) slots[slot] = "ready";
+    }
+    const ends = next.slotScene["ending-1"] && next.verdict ? next.verdict : null;
+    if (ends) slots["ending-1"] = slots["ending-2"] = "ready";
+    // Whatever is playing now must not move the new chapter along.
+    this.advanced = true;
+    const moved = this.flow(event, {
+      book,
+      chapter: index,
+      story: next.story,
+      slotScene: next.slotScene,
+      slots,
+      slot: "scene-1",
+      ask: 0,
+      chosen: null,
+      answer: null,
+      path: ends,
+      choiceOrder: this.shuffled(),
+      said: null,
+      activeLine: null,
+      speaking: null,
+    });
+    if (!moved) return;
+    this.fetchNewcomers(next.story);
+    const { signal } = this.session;
+    this.enter("scene-1");
+    this.pendingScenes++;
+    void (async () => {
+      try {
+        for (const slot of MAIN_SLOTS) {
+          const scene = this.state.scenes[next.slotScene[slot] as string];
+          const q = next.story.question;
+          const lines = slot === "question" ? [...scene.lines, { id: q.reaskId, text: q.reask, who: q.asker }] : scene.lines;
+          await this.voice(lines, signal, this.state.language, next.story);
+          // The viewer may have moved to another chapter meanwhile.
+          if (signal.aborted || this.state.chapter !== index || this.state.slotScene[slot] !== scene.id) return;
+          if (this.state.slots[slot] === "drawing") this.setSlot(slot, "ready");
+          if (this.waitingFor === slot) this.enter(slot);
+        }
+      } finally {
+        this.pendingScenes--;
+      }
+    })();
+  }
+
+  /** Characters and props that first appear in a later chapter are drawn as it opens. */
+  private fetchNewcomers(story: Story) {
+    const fresh = [...new Set(story.entities.map((m) => m.assetId))].filter((id) => !this.state.assetOrder.includes(id));
+    if (!fresh.length) return;
+    this.patch({ assetOrder: [...this.state.assetOrder, ...fresh], assetStatus: { ...this.state.assetStatus, ...Object.fromEntries(fresh.map((id) => [id, "queued" as const])) } });
+    const { signal } = this.session;
+    void (async () => {
+      for (const id of fresh) await this.fetchAsset(id, story, false, signal);
+    })().catch(() => undefined);
+  }
+
+  /** Back (or forward) to a chapter already reached. */
+  openChapter(index: number) {
+    const { book, chapter, translating } = this.state;
+    if (index === chapter || !book[index] || !this.canReplay || translating) return;
+    const here = this.currentChapter(null);
+    this.stageChapter(
+      book.map((c, i) => (i === chapter ? here : c)),
+      index,
+      "TO_SCENE",
+    );
+  }
+
   private stopThinking() {
     const q = this.timeline.question;
     if (q) this.timeline = { ...this.timeline, question: { ...q, thinkingFrom: undefined } };
@@ -958,12 +1107,26 @@ export class StoryEngine {
     delete slotScene["ending-2"];
     this.patch({ slotScene, slots: { ...this.state.slots, question: "played", "ending-1": "waiting", "ending-2": "waiting" } });
 
-    let pair = this.endings[verdict];
+    const code = codeOf(this.state.book.slice(0, this.state.chapter));
+    const key = `${code}|${verdict}`;
+    let pair = this.endings[key];
     if (!pair && this.still) {
       const scenes = this.still.endings(verdict, this.state.language ?? this.story.language);
       if (scenes.length < 2) throw new ApiError("unavailable", "ending");
       this.learnScenes(scenes);
       pair = [scenes[0].id, scenes[1].id];
+    }
+    if (!pair && this.state.totalChapters > 1) {
+      this.patch({ writing: true });
+      const trail = [...this.state.book.slice(0, this.state.chapter).map((c) => c.verdict as Verdict), verdict];
+      const c = this.api("chapter", { storyId: this.story.id, language: this.state.language, trail });
+      const res = await call(c.path, c.body, ChapterResponse, c.opts);
+      if (signal.aborted) return;
+      const [one, two] = ENDING_SLOTS.map((s) => res.scenes.find((x) => x.slot === s));
+      if (!one || !two) throw new ApiError("bad-response", "chapter", "endings");
+      this.learnScenes([one, two]);
+      this.patch({ writing: false });
+      pair = [one.id, two.id];
     }
     if (pair) {
       await this.voice(
@@ -971,7 +1134,7 @@ export class StoryEngine {
         signal,
       );
       if (signal.aborted) return;
-      this.endings[verdict] = pair;
+      this.endings[key] = pair;
       this.patch({
         slotScene: { ...this.state.slotScene, "ending-1": pair[0], "ending-2": pair[1] },
         slots: { ...this.state.slots, "ending-1": "ready", "ending-2": "ready" },
@@ -979,7 +1142,7 @@ export class StoryEngine {
       return;
     }
     const ids = await Promise.all(ENDING_SLOTS.map((s) => this.loadSlot(s, { verdict }, signal)));
-    if (ids[0] && ids[1]) this.endings[verdict] = [ids[0], ids[1]];
+    if (ids[0] && ids[1]) this.endings[key] = [ids[0], ids[1]];
   }
 
   /* ---------- saving on this device ---------- */
@@ -992,7 +1155,8 @@ export class StoryEngine {
     this.savedId ??= `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     await this.writeRecord(this.savedId);
     const missing = other(answer.verdict);
-    if (signal.aborted || this.endings[missing]) return;
+    // A longer story keeps the road that was taken.
+    if (signal.aborted || this.state.totalChapters > 1 || this.endings[`|${missing}`]) return;
     // Fetch the road not taken as well, so a replay can go either way offline.
     try {
       const scenes = await Promise.all(ENDING_SLOTS.map((s) => this.fetchScene(s, missing, signal, true)));
@@ -1006,7 +1170,7 @@ export class StoryEngine {
         true,
       );
       if (signal.aborted || this.state.language !== language || !this.savedId) return;
-      this.endings[missing] = [scenes[0].id, scenes[1].id];
+      this.endings[`|${missing}`] = [scenes[0].id, scenes[1].id];
       await this.writeRecord(this.savedId);
     } catch {
       // The replay then offers only the ending that was seen.
@@ -1014,19 +1178,26 @@ export class StoryEngine {
   }
 
   private async writeRecord(id: string) {
-    const { story, scenes, slotScene, language, brief } = this.state;
+    const { story, scenes, slotScene, language, brief, book, chapter, totalChapters, aspect, length, projectName } = this.state;
     const main = MAIN_SLOTS.map((s) => scenes[slotScene[s] ?? ""]);
     if (!story || !language || main.some((s) => !s)) return;
-    const pick = (v: Verdict) => this.endings[v]?.map((sid) => scenes[sid]);
+    const code = codeOf(book.slice(0, chapter));
+    const pick = (v: Verdict) => this.endings[`${code}|${v}`]?.map((sid) => scenes[sid]);
     const endings = { safe: pick("safe"), unsafe: pick("unsafe") };
+    const earlier = book.slice(0, chapter).map((c) => ({ code: c.code, story: c.story, scenes: MAIN_SLOTS.map((s) => scenes[c.slotScene[s] ?? ""]), verdict: c.verdict as Verdict }));
+    if (earlier.some((c) => c.scenes.some((s) => !s))) return;
     const lines = [...main, ...(endings.safe ?? []), ...(endings.unsafe ?? [])].flatMap((s) => this.linesOf(s));
+    for (const c of earlier) lines.push(...c.scenes.flatMap((s) => s.lines), { id: c.story.question.reaskId, text: c.story.question.reask, who: c.story.question.asker });
     const audio: Record<string, ArrayBuffer> = {};
     for (const l of lines) {
       const data = this.clips.get(this.clipKey(l.id, language))?.data;
       if (data) audio[l.id] = data;
     }
-    const assets = Object.values(this.assets).flatMap((a) => (a ? [a.asset] : []));
-    await saveRecent({ id, savedAt: Date.now(), sample: Boolean(brief?.sample), story, scenes: main, endings, assets, audio }, this.thumbnail(story, main[0]));
+    // Only what the kept road uses: drawings from abandoned branches stay behind.
+    const used = new Set([story, ...earlier.map((c) => c.story)].flatMap((st) => st.entities.map((e) => e.assetId)));
+    const assets = Object.values(this.assets).flatMap((a) => (a && used.has(a.asset.id) ? [a.asset] : []));
+    const setup = { aspect, length, ...(projectName ? { name: projectName } : {}), ...(totalChapters > 1 ? { earlier } : {}) };
+    await saveRecent({ id, savedAt: Date.now(), sample: Boolean(brief?.sample), story, scenes: main, endings, assets, audio, ...setup }, this.thumbnail(story, main[0]));
   }
 
   private thumbnail(story: Story, scene: Scene): string {
@@ -1095,9 +1266,43 @@ export class StoryEngine {
   }
   /** From the first scene, with the same drawings. The question is asked afresh. */
   watchAgain() {
+    if (this.state.totalChapters > 1 && this.state.chapter > 0) return this.openChapter(0);
     if (!this.flow("TO_SCENE", { ask: 0, chosen: null, answer: null })) return;
     this.patch({ slots: { ...this.state.slots, "scene-2": "ready", "scene-3": "ready", question: "ready", "ending-1": "waiting", "ending-2": "waiting" } });
     this.enter("scene-1");
+  }
+
+  /* ---------- project ---------- */
+
+  /** The saved record behind the story on stage, if there is one. */
+  private get recordId(): string | null {
+    return this.state.origin === "replay" ? (this.home?.slice("/story/".length) ?? null) : this.savedId;
+  }
+
+  /** An empty name goes back to the story's own title. */
+  rename(raw: string) {
+    const projectName = cleanName(raw) || null;
+    this.patch({ projectName });
+    const pre = this.timeline.prelude;
+    const title = titleOf(this.state);
+    if (pre?.title && title) this.timeline = { ...this.timeline, prelude: { ...pre, title } };
+    if (this.state.origin === "showcase" && this.home) saveShowcaseName(this.home.slice("/showcase/".length), projectName);
+    else if (this.recordId) void updateRecent(this.recordId, { name: projectName });
+  }
+
+  /** From the Recent list, where the story may or may not be the one on stage. */
+  renameRecord(id: string, raw: string) {
+    if (this.state.phase !== "home" && this.recordId === id) this.rename(raw);
+    else void updateRecent(id, { name: cleanName(raw) || null });
+  }
+
+  setAspect(aspect: AspectId) {
+    rememberAspect(aspect);
+    if (aspect === this.state.aspect) return;
+    this.patch({ aspect });
+    clearLayoutCache();
+    this.timeline = { ...this.timeline, ...this.look() };
+    if (this.recordId) void updateRecent(this.recordId, { aspect });
   }
 
   /* ---------- transcript ---------- */
@@ -1119,8 +1324,10 @@ export class StoryEngine {
   }
 
   /** Takes the player to a line that has already been revealed in the transcript. */
-  seekLine(slot: Slot, lineId: string) {
+  seekLine(slot: Slot, lineId: string, chapter = this.state.chapter) {
     if (!this.canReplay || this.state.translating || this.state.error) return;
+    // A line from another chapter opens that chapter first.
+    if (chapter !== this.state.chapter) this.openChapter(chapter);
     const scene = this.state.scenes[this.state.slotScene[slot] ?? ""];
     if (!scene) return;
     if (slot === "question") {
@@ -1154,9 +1361,16 @@ export class StoryEngine {
 
   /** Everything an export needs, frozen at this moment. Null until the story is complete. */
   exportSnapshot(): ExportSnapshot | null {
-    const { story, language, mode, answer, scenes, slotScene, brief } = this.state;
+    const { story, language, mode, answer, scenes, slotScene, brief, book, chapter, totalChapters, aspect } = this.state;
     if (exportBlock(this.state) || !story || !language || !answer || answer.verdict === "unclear") return null;
-    const parts = SLOTS.map((slot) => ({ slot, scene: scenes[slotScene[slot] as string] }));
+    const last = SLOTS.map((slot) => ({ slot, scene: scenes[slotScene[slot] as string] }));
+    const parts: ExportSnapshot["parts"] =
+      totalChapters > 1
+        ? [
+            ...book.slice(0, chapter).flatMap((c, i) => MAIN_SLOTS.map((slot) => ({ slot, scene: scenes[c.slotScene[slot] as string], chapter: i, question: c.story.question, verdict: c.verdict as Verdict }))),
+            ...last.map((p) => ({ ...p, chapter, question: story.question, verdict: answer.verdict as Verdict })),
+          ]
+        : last;
     const clips: Record<string, Clip> = {};
     for (const { scene } of parts) {
       for (const line of scene.lines) {
@@ -1168,8 +1382,9 @@ export class StoryEngine {
       story,
       language,
       mode,
+      aspect,
       verdict: answer.verdict,
-      title: brief?.title ?? story.title,
+      title: titleOf(this.state) ?? story.title,
       brief: brief?.brief ?? story.brief,
       parts,
       clips,
@@ -1183,7 +1398,7 @@ export class StoryEngine {
     const from = this.state.language;
     if (!from || lang === from || !this.state.story || !this.canSwitch) return;
     const { signal } = this.session;
-    this.versions.set(from, { story: this.story, scenes: this.state.scenes });
+    this.versions.set(from, { story: this.story, scenes: this.state.scenes, chapters: this.state.book.map((c, i) => (i === this.state.chapter ? this.story : c.story)) });
     this.patch({ translating: lang });
     try {
       for (;;) {
@@ -1193,17 +1408,22 @@ export class StoryEngine {
         if (this.state.error) return this.patch({ translating: null });
         const wanted = Object.keys(this.state.scenes);
         let next = this.versions.get(lang);
-        if (!next || wanted.some((id) => !next?.scenes[id])) {
+        const codes = this.state.totalChapters > 1 ? this.state.book.map((c) => c.code) : [];
+        if (!next || wanted.some((id) => !next?.scenes[id]) || (next.chapters?.length ?? 0) < codes.length) {
           if (this.still) {
             if (!this.still.translate) throw new ApiError("unavailable", "translate");
             next = this.still.translate(lang);
           } else {
-            const c = this.api("translate", { storyId: this.story.id, language: lang, sceneIds: wanted });
+            const chaptered = codes.length ? { chapter: codes[this.state.chapter], chapters: codes } : {};
+            const c = this.api("translate", { storyId: this.story.id, language: lang, sceneIds: wanted, ...chaptered });
             const res = await call(c.path, c.body, TranslateResponse, c.opts);
             const scenes = Object.fromEntries(res.scenes.map((s) => [s.id, s]));
-            const bad = [...checkStoryRefs(res.story), ...res.scenes.flatMap((s) => checkSceneRefs(res.story, s))];
+            // Later chapters bring newcomers, so scenes are checked against everyone met in any of them.
+            const everyone = [res.story, ...(res.chapters ?? [])].flatMap((c) => c.entities);
+            const cast = { ...res.story, entities: everyone.filter((e, i) => everyone.findIndex((o) => o.id === e.id) === i) };
+            const bad = [...checkStoryRefs(res.story), ...res.scenes.flatMap((s) => checkSceneRefs(cast, s))];
             if (bad.length || wanted.some((id) => !scenes[id])) throw new ApiError("bad-response", "translate", bad[0]);
-            next = { story: res.story, scenes };
+            next = { story: res.story, scenes, chapters: res.chapters };
           }
         }
         if (signal.aborted) return;
@@ -1222,7 +1442,8 @@ export class StoryEngine {
         this.patch({
           translating: null,
           language: lang,
-          story: v.story,
+          story: (this.state.totalChapters > 1 && v.chapters?.[this.state.chapter]) || v.story,
+          book: this.state.book.map((c, i) => ({ ...c, story: v.chapters?.[i] ?? c.story })),
           scenes: Object.fromEntries(wanted.map((id) => [id, v.scenes[id]])),
           brief: this.state.brief ? { ...this.state.brief, title: v.story.title, brief: v.story.brief } : null,
         });
@@ -1270,7 +1491,7 @@ export class StoryEngine {
     for (const s of list) await Promise.all(Object.values(s.audio).map((url) => (url ? this.file(url) : null)));
   }
 
-  async openShowcase(s: Showcase, audioFor: (lineId: string, lang: Lang) => string | null) {
+  async openShowcase(s: Showcase, audioFor: (lineId: string, lang: Lang) => string | null, aspect: AspectId) {
     const still: StillSource = {
       endings: (v, lang) => {
         const { scenes } = showcaseIn(s, lang);
@@ -1289,7 +1510,7 @@ export class StoryEngine {
       translate: (lang) => showcaseIn(s, lang),
     };
     const main = Object.values(s.scenes).filter((c) => (MAIN_SLOTS as readonly Slot[]).includes(c.slot));
-    await this.playStill(still, { path: `/showcase/${s.slug}`, origin: "showcase", story: s.story, main, assets: showcaseAssets(s), sample: false });
+    await this.playStill(still, { path: `/showcase/${s.slug}`, origin: "showcase", story: s.story, main, assets: showcaseAssets(s), sample: false, project: { aspect, projectName: showcaseName(s.slug) } });
   }
 
   /**
@@ -1333,13 +1554,33 @@ export class StoryEngine {
       translate: null,
     };
     const assets: AssetMap = Object.fromEntries(rec.assets.map((a) => [a.id, prepareAsset(a)]));
-    await this.playStill(still, { path, origin: "replay", story: rec.story, main: rec.scenes, assets, sample: rec.sample });
+    const earlier = rec.earlier ?? [];
+    const slotsOf = (scenes: Scene[]) => Object.fromEntries(scenes.map((s) => [s.slot, s.id]));
+    const chapters = earlier.length
+      ? {
+          totalChapters: earlier.length + 1,
+          book: [
+            ...earlier.map((c) => ({ code: c.code, story: c.story, slotScene: slotsOf(c.scenes), verdict: c.verdict })),
+            { code: earlier.map((c) => c.verdict[0]).join(""), story: rec.story, slotScene: slotsOf(rec.scenes), verdict: null },
+          ],
+        }
+      : {};
+    await this.playStill(still, {
+      path,
+      origin: "replay",
+      story: earlier[0]?.story ?? rec.story,
+      main: earlier[0]?.scenes ?? rec.scenes,
+      extra: earlier.length ? [...earlier.slice(1).flatMap((c) => c.scenes), ...rec.scenes] : [],
+      assets,
+      sample: rec.sample,
+      project: { aspect: rec.aspect ?? "9:16", length: rec.length ?? "short", projectName: rec.name ?? null, ...chapters },
+    });
     return true;
   }
 
   private async playStill(
     still: StillSource,
-    { path, origin, story, main, assets, sample }: { path: string; origin: Origin; story: Story; main: Scene[]; assets: AssetMap; sample: boolean },
+    { path, origin, story, main, extra = [], assets, sample, project }: { path: string; origin: Origin; story: Story; main: Scene[]; extra?: Scene[]; assets: AssetMap; sample: boolean; project: Partial<AppState> },
   ) {
     if (this.state.phase !== "home" || this.still) this.reset();
     this.home = path;
@@ -1354,11 +1595,12 @@ export class StoryEngine {
       source: story.mode === "drill" ? SAMPLE_PAGE : null,
       assetOrder: order,
       assetStatus: Object.fromEntries(order.map((a) => [a, assets[a] ? "ready" : "simple"])),
-      scenes: Object.fromEntries(main.map((s) => [s.id, s])),
+      scenes: Object.fromEntries([...main, ...extra].map((s) => [s.id, s])),
       slotScene: Object.fromEntries(main.map((s) => [s.slot, s.id])),
       slots: { ...IDLE_SLOTS, "scene-1": "drawing", "scene-2": "ready", "scene-3": "ready", question: "ready" },
       choiceOrder: this.shuffled(),
       error: false,
+      ...project,
     });
     this.openEmptyStage();
     this.assets = assets;
@@ -1367,7 +1609,7 @@ export class StoryEngine {
     try {
       await loadStageFont(story.language, story.title);
       if (signal.aborted) return;
-      this.showTitle(story.title, story.brief, story.language);
+      this.showTitle(this.state.projectName ?? story.title, story.brief, story.language);
       await this.voice(
         main.flatMap((s) => this.linesOf(s)),
         signal,

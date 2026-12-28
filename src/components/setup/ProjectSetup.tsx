@@ -2,8 +2,10 @@
 import { Play } from "lucide-react";
 import { useState } from "react";
 import { LENGTH_PLAN, LENGTHS, MAX_NAME, preferredAspect, rememberAspect, scenesIn, type Length } from "@/lib/format";
+import { LANG_CODES, type Lang } from "@/lib/contracts";
 import type { Setup } from "@/lib/state/engine";
-import { S } from "@/lib/strings";
+import { PLAYER_COLORS, type Coop } from "@/lib/state/journey";
+import { LANGUAGE_NAMES, S } from "@/lib/strings";
 import { Button, cx } from "../common/Button";
 import { Dialog } from "../common/Dialog";
 import { AspectPicker } from "./AspectPicker";
@@ -15,9 +17,16 @@ export function ProjectSetup({ kind, subtitle, onStart, onCancel }: { kind: Setu
   const [name, setName] = useState("");
   const [aspect, setAspect] = useState(preferredAspect);
   const [length, setLength] = useState<Length>("short");
+  const [together, setTogether] = useState(false);
+  const [players, setPlayers] = useState<Coop["players"]>([
+    { name: "", lang: "hi" },
+    { name: "", lang: "en" },
+  ]);
+  const player = (i: number, patch: Partial<Coop["players"][number]>) => setPlayers((list) => list.map((p, n) => (n === i ? { ...p, ...patch } : p)) as Coop["players"]);
   const start = () => {
     rememberAspect(aspect);
-    onStart({ name, aspect, length });
+    const coop: Coop | null = together && kind === "story" ? { players: players.map((p, i) => ({ lang: p.lang, name: p.name.trim() || `Player ${i + 1}` })) as Coop["players"] } : null;
+    onStart({ name, aspect, length, coop });
   };
   const action = kind === "showcase" ? S.setup.watch : kind === "drill" ? S.setup.drill : S.setup.start;
 
@@ -64,12 +73,67 @@ export function ProjectSetup({ kind, subtitle, onStart, onCancel }: { kind: Setu
             />
           </label>
         )}
+        {kind === "story" && (
+          <fieldset>
+            <legend className="mb-2 text-body font-bold">Players</legend>
+            <div className="grid grid-cols-2 gap-2">
+              {[false, true].map((two) => (
+                <label key={String(two)} className={cx("press cursor-pointer rounded-card border-2 px-3 py-2.5 has-focus-visible:outline-2 has-focus-visible:outline-focus", together === two ? "border-focus bg-surface-2" : "border-line hover:border-line-strong")}>
+                  <input
+                    type="radio"
+                    name="players"
+                    className="sr-only"
+                    checked={together === two}
+                    onChange={() => {
+                      setTogether(two);
+                      // Taking turns needs more than one choice.
+                      if (two && length === "short") setLength("medium");
+                    }}
+                  />
+                  <span className="block text-body font-extrabold">{two ? "Co-Op (2 players)" : "Solo"}</span>
+                  <span className="mt-0.5 block text-meta text-text-2">{two ? "Pass the mic, any two languages" : "One storyteller"}</span>
+                </label>
+              ))}
+            </div>
+            {together && (
+              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                {players.map((p, i) => (
+                  <div key={i} className="grid gap-2 rounded-card border-2 p-3" style={{ borderColor: PLAYER_COLORS[i] }}>
+                    <input
+                      type="text"
+                      aria-label={`Player ${i + 1} name`}
+                      placeholder={`Player ${i + 1}`}
+                      value={p.name}
+                      maxLength={20}
+                      dir="auto"
+                      autoComplete="off"
+                      onChange={(e) => player(i, { name: e.target.value })}
+                      className="h-11 w-full rounded-btn border border-line-strong bg-surface-2 px-3 text-body outline-none focus:border-focus"
+                    />
+                    <select
+                      aria-label={`Player ${i + 1} language`}
+                      value={p.lang}
+                      onChange={(e) => player(i, { lang: e.target.value as Lang })}
+                      className="h-11 w-full rounded-btn border border-line-strong bg-surface-2 px-2 text-body outline-none focus:border-focus"
+                    >
+                      {LANG_CODES.map((c) => (
+                        <option key={c} value={c}>
+                          {LANGUAGE_NAMES[c].native} · {LANGUAGE_NAMES[c].english}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ))}
+              </div>
+            )}
+          </fieldset>
+        )}
         <AspectPicker value={aspect} onChange={setAspect} />
         {kind === "story" && (
           <fieldset>
             <legend className="mb-2 text-body font-bold">{S.setup.length}</legend>
             <div className="grid gap-2 sm:grid-cols-3">
-              {LENGTHS.map((id) => {
+              {LENGTHS.filter((id) => !together || id !== "short").map((id) => {
                 const plan = LENGTH_PLAN[id];
                 const on = id === length;
                 return (

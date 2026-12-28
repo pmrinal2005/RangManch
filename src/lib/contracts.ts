@@ -134,6 +134,8 @@ export const SceneSchema = z.object({
   sourcePath: Id.optional(),
   /** Drill only: the page gives no consequence, so we do not invent one. */
   noConsequence: z.boolean().default(false),
+  /** The emotional beat, when the writer named one. */
+  mood: z.string().max(12).optional(),
 });
 export type Scene = z.infer<typeof SceneSchema>;
 
@@ -243,6 +245,23 @@ export const AnswerResponse = z.object({
 export type Answer = z.infer<typeof AnswerResponse>;
 export const TranslateResponse = z.object({ story: StorySchema, scenes: z.array(SceneSchema), chapters: z.array(StorySchema).optional() });
 export const ChapterResponse = z.object({ story: StorySchema, scenes: z.array(SceneSchema).min(2) });
+/** What the server makes of a listener's own twist. */
+export const TwistResponse = z.discriminatedUnion("status", [
+  z.object({
+    status: z.literal("ok"),
+    step: z.string().regex(/^[a-r]$/),
+    verdict: VerdictSchema,
+    /** Drill: how the action stands against the page. */
+    rating: z.enum(["safe", "caution", "risky"]),
+    story: StorySchema,
+    /** Three scenes and a question for the next chapter, or the two ending scenes. */
+    scenes: z.array(SceneSchema).min(2),
+    last: z.boolean(),
+  }),
+  z.object({ status: z.literal("unsuitable") }),
+]);
+export const HeardResponse = z.object({ text: z.string().max(300) });
+
 export const ExtractResponse = z.object({ extraction: ExtractionSchema });
 
 /* ---------- ID reference checks ---------- */

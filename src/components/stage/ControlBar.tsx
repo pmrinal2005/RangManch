@@ -1,13 +1,15 @@
 "use client";
-import { Captions, FileUp, Maximize2, Minimize2, Pause, Play, RotateCcw, Volume2, VolumeX } from "lucide-react";
+import { Captions, FileUp, Maximize2, Minimize2, Pause, Play, RotateCcw, Volume2, VolumeX, Waves } from "lucide-react";
 import { engine, useApp } from "@/lib/state/engine";
 import { S } from "@/lib/strings";
+import { settings, useSettings } from "@/lib/storage/settings";
 import { cx, IconButton } from "../common/Button";
 
 /** Glass bar at the foot of the stage. It steps back while a story plays. */
 export function ControlBar({ shown, full, onFull, onSource }: { shown: boolean; full: boolean; onFull: () => void; onSource?: () => void }) {
   const { paused, holding, muted, captions } = useApp();
   const live = engine.canReplay;
+  const { ambience } = useSettings();
   const icon = { size: 20, strokeWidth: 1.75, "aria-hidden": true } as const;
   const tool = "!text-white hover:!bg-white/15";
   return (
@@ -21,6 +23,9 @@ export function ControlBar({ shown, full, onFull, onSource }: { shown: boolean; 
         </IconButton>
         <IconButton label={muted ? S.tools.unmute : S.tools.mute} aria-keyshortcuts="m" onClick={() => engine.toggleMute()} className={tool}>
           {muted ? <VolumeX {...icon} /> : <Volume2 {...icon} />}
+        </IconButton>
+        <IconButton label={ambience ? "Turn background sounds off" : "Turn background sounds on"} aria-pressed={ambience} onClick={() => settings.set({ ambience: !ambience })} className={cx(tool, !ambience && "!text-white/55")}>
+          <Waves {...icon} />
         </IconButton>
         <IconButton label={captions ? S.tools.captionsOff : S.tools.captionsOn} aria-keyshortcuts="c" aria-pressed={captions} onClick={() => engine.toggleCaptions()} className={cx(tool, "relative", !captions && "!text-white/55")}>
           <Captions {...icon} />

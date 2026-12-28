@@ -6,6 +6,8 @@ import { useDocumentTitle } from "@/lib/hooks/useDocumentTitle";
 import { useMedia } from "@/lib/hooks/useMedia";
 import { engine, useApp } from "@/lib/state/engine";
 import { isAsking, titleOf } from "@/lib/state/machine";
+import { PlayerBadges } from "../coop/CoOp";
+import { SavedStoryActions, WrapCard } from "../wrap/Wrap";
 import { LANGUAGE_NAMES, S } from "@/lib/strings";
 import { cx, IconButton } from "../common/Button";
 import { LanguagePicker } from "../common/LanguagePicker";
@@ -34,6 +36,7 @@ function Details({ onJump }: { onJump?: () => void }) {
       <div className="card p-4">
         <ExportCard />
       </div>
+      <WrapCard />
       <div className="card p-4">
         <CastRow />
       </div>
@@ -142,6 +145,7 @@ export function StageScreen() {
             </button>
           </div>
         </div>
+        <PlayerBadges />
         <div className="px-4 pb-2.5 md:hidden">
           <Stepper compact />
         </div>
@@ -156,6 +160,7 @@ export function StageScreen() {
           <div className={cx("w-full", under, dim)}>
             <Timeline />
           </div>
+          {!wide && <SavedStoryActions />}
           {drill && (
             <div className={cx("grid w-full justify-items-center gap-2 text-center", under, dim)}>
               {rule && source && (

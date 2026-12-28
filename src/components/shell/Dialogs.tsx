@@ -171,6 +171,7 @@ function SettingsPanel() {
         </div>
       </fieldset>
       <Toggle label={S.settings.motion} hint={S.settings.motionHint} on={s.reduceMotion} onChange={(reduceMotion) => settings.set({ reduceMotion })} />
+      <Toggle label="Background sounds" hint="Soft mood sounds under the voices." on={s.ambience} onChange={(ambience) => settings.set({ ambience })} />
       <Toggle label={S.settings.hero} on={s.autoplayHero} onChange={(autoplayHero) => settings.set({ autoplayHero })} />
       {available && (
         <div className="pt-4">

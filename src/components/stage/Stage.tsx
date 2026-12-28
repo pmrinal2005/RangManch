@@ -9,6 +9,7 @@ import { isAsking, isLoading } from "@/lib/state/machine";
 import { S } from "@/lib/strings";
 import { Button, cx } from "../common/Button";
 import { LayerRoot } from "../common/Tooltip";
+import { HandOff } from "../coop/CoOp";
 import { AnswerDock } from "../question/AnswerDock";
 import { EndingCard } from "../question/EndingCard";
 import { QuestionBubble } from "../question/QuestionBubble";
@@ -151,6 +152,11 @@ export function Stage({ onSource, onFresh }: { onSource?: () => void; onFresh?: 
     if (docked && (phase === "answering" || phase === "done")) cards.current?.scrollIntoView({ block: "nearest", behavior: engine.reduced ? "auto" : "smooth" });
   }, [docked, phase]);
   const [layer, setLayer] = useState<HTMLElement | null>(null);
+  // Co-op: answering waits until the next player says they have the mic.
+  const { coop, chapter, curtain } = useApp();
+  const [handed, setHanded] = useState("");
+  const turnKey = `${story?.id}:${chapter}:${curtain}`;
+  const handOff = Boolean(coop) && isAsking(phase) && phase !== "judging" && handed !== turnKey && !error;
   const [full, toggleFull] = useFullscreen(layer);
   const [awake, setAwake] = useState(true);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -208,6 +214,7 @@ export function Stage({ onSource, onFresh }: { onSource?: () => void; onFresh?: 
             <CurtainReveal />
             {isAsking(phase) && !error && <QuestionBubble />}
             {!error && phase !== "done" && !needsTap && <StatusLine />}
+            {handOff && <HandOff onReady={() => setHanded(turnKey)} />}
             {controls && <ControlBar shown={awake || paused} full={full} onFull={toggleFull} onSource={onSource} />}
             {needsTap && !error && (
               <button type="button" onClick={() => engine.tapToPlay()} className="absolute inset-0 z-30 grid place-items-center bg-black/60 text-white">
@@ -221,7 +228,7 @@ export function Stage({ onSource, onFresh }: { onSource?: () => void; onFresh?: 
             )}
             {error && <ErrorPanel />}
           </motion.div>
-          {!docked && <AnimatePresence>{(phase === "answering" || phase === "judging") && !error && <AnswerDock key="dock" />}</AnimatePresence>}
+          {!docked && <AnimatePresence>{(phase === "answering" || phase === "judging") && !error && !handOff && <AnswerDock key="dock" />}</AnimatePresence>}
           {!docked && phase === "done" && !error && <EndingCard onFresh={onFresh} />}
           <p aria-live="polite" lang={story?.language} className="sr-only">
             {said ? `${said.who ? `${said.who}: ` : ""}${said.text}` : (brief?.title ?? "")}
@@ -229,7 +236,7 @@ export function Stage({ onSource, onFresh }: { onSource?: () => void; onFresh?: 
         </div>
         {docked && (
           <div ref={cards} className="relative z-20 w-full max-w-[560px]">
-            <AnimatePresence>{(phase === "answering" || phase === "judging") && !error && <AnswerDock key="dock" docked />}</AnimatePresence>
+            <AnimatePresence>{(phase === "answering" || phase === "judging") && !error && !handOff && <AnswerDock key="dock" docked />}</AnimatePresence>
             {phase === "done" && !error && <EndingCard onFresh={onFresh} docked />}
           </div>
         )}

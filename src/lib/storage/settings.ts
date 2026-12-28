@@ -8,10 +8,12 @@ export interface Settings {
   captionSize: CaptionSize;
   reduceMotion: boolean;
   autoplayHero: boolean;
+  /** Background soundscapes, separate from the voices. */
+  ambience: boolean;
 }
 
 const KEY = "rm-settings";
-const DEFAULTS: Settings = { sound: true, captions: true, captionSize: "M", reduceMotion: false, autoplayHero: true };
+const DEFAULTS: Settings = { sound: true, captions: true, captionSize: "M", reduceMotion: false, autoplayHero: true, ambience: true };
 export const CAPTION_SCALE: Record<CaptionSize, number> = { M: 1, L: 1.18, XL: 1.36 };
 
 let current: Settings | null = null;
@@ -20,12 +22,13 @@ const listeners = new Set<() => void>();
 function read(): Settings {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Settings>;
-    const flag = (k: "sound" | "captions" | "reduceMotion" | "autoplayHero") => (typeof raw[k] === "boolean" ? raw[k] : DEFAULTS[k]);
+    const flag = (k: "sound" | "captions" | "reduceMotion" | "autoplayHero" | "ambience") => (typeof raw[k] === "boolean" ? raw[k] : DEFAULTS[k]);
     return {
       sound: flag("sound"),
       captions: flag("captions"),
       reduceMotion: flag("reduceMotion"),
       autoplayHero: flag("autoplayHero"),
+      ambience: flag("ambience"),
       captionSize: raw.captionSize && raw.captionSize in CAPTION_SCALE ? raw.captionSize : DEFAULTS.captionSize,
     };
   } catch {

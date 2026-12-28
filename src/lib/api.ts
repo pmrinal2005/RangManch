@@ -73,6 +73,12 @@ function keepSession(json: unknown): void {
   for (const id of [...sessions.keys()].slice(0, -5)) sessions.delete(id);
 }
 
+/** A saved story keeps its sealed state, so it can grow new branches later. */
+export const sessionOf = (storyId: string): Record<string, string> | undefined => sessions.get(storyId);
+export function restoreSession(storyId: string, fields: Record<string, string>): void {
+  sessions.set(storyId, { ...fields, ...sessions.get(storyId) });
+}
+
 let rehearsal = "";
 /** ?fixture= and ?sim= (see README). Kept for the visit, because page changes drop the query. */
 function devQuery(): string {

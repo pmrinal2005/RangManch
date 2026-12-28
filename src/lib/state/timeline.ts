@@ -1,6 +1,7 @@
 import type { Asset, Emotion, Lang, Scene, Story } from "../contracts";
 import type { Frame } from "../format";
 import { splitGraphemes } from "../render/layout";
+import type { CameraMove, Mood } from "../story/mood";
 
 /** Everything draw() needs to know about time. Rebuilt, never mutated. */
 export interface TimedLine {
@@ -34,6 +35,11 @@ export interface Timeline {
   /** Question scene: dims everyone but the asker. */
   question?: { asker: string; tiltFrom?: number; thinkingFrom?: number };
   tone?: "safe" | "unsafe";
+  /** Lighting and ambient beat, and the one being faded out. */
+  mood?: Mood;
+  moodFrom?: Mood;
+  /** Direction for the camera. Left out, it eases toward the scene's focus. */
+  camera?: CameraMove;
   /** Set when the last ending line is over. */
   confettiFrom?: number;
   prelude?: { title?: string; titleAt: number; brief?: string; briefAt: number };
@@ -42,7 +48,8 @@ export interface Timeline {
 export const ENVELOPE_STEP = 40;
 export const PRESENT = -1e7;
 const LEAD_IN = 450;
-const GAP = 320;
+const GAP = 280;
+const TURN = 120;
 const TAIL = 650;
 
 /** Reading time for a line that has no audio. */
@@ -72,7 +79,9 @@ export function buildTimeline(
   opts: { font: string; arrivals: Record<string, number>; reduced: boolean; captions?: boolean },
 ): Timeline {
   let at = LEAD_IN;
-  const lines = scene.lines.map((l) => {
+  const lines = scene.lines.map((l, i) => {
+    // A change of speaker gets a slightly longer breath than a continuation.
+    if (i && scene.lines[i - 1].who !== l.who) at += TURN;
     const clip = clips[l.id];
     const ms = clip ? clip.durationMs : estimateMs(l.text);
     const line: TimedLine = {

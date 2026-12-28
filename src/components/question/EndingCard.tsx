@@ -7,6 +7,7 @@ import { Button, cx } from "../common/Button";
 import { LanguagePicker } from "../common/LanguagePicker";
 import { PageCrop } from "../drill/PageView";
 import { newStory } from "../shell/NewStoryCard";
+import { WrapActions } from "../wrap/Wrap";
 
 /** What happens after the last line. Kind either way: no buzzer and no red. */
 export function EndingCard({ onFresh, docked }: { onFresh?: () => void; docked?: boolean }) {
@@ -24,7 +25,7 @@ export function EndingCard({ onFresh, docked }: { onFresh?: () => void; docked?:
       initial={{ opacity: 0, y: 40 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ type: "spring", stiffness: 320, damping: 28, delay: 0.5 }}
-      className={cx("z-30 rounded-[20px] border border-line-strong bg-overlay p-4 text-text shadow-float", docked ? "mt-3" : "absolute inset-x-2 bottom-2")}
+      className={cx("z-30 rounded-[20px] border border-line-strong bg-overlay p-4 text-text shadow-float", docked ? "mt-3" : "absolute inset-x-2 bottom-2 max-h-[calc(100%-16px)] overflow-y-auto")}
     >
       <h2 className="flex items-center gap-2.5 text-[22px] font-extrabold leading-7">
         <svg viewBox="0 0 24 24" className="size-6 shrink-0" aria-hidden>
@@ -44,7 +45,8 @@ export function EndingCard({ onFresh, docked }: { onFresh?: () => void; docked?:
           </p>
         </div>
       )}
-      <div className="mt-3.5 grid grid-cols-2 gap-2">
+      <WrapActions className="mt-3" />
+      <div className="mt-2 grid grid-cols-2 gap-2">
         <Button look="primary" icon={<Mic {...icon} strokeWidth={2} />} onClick={onFresh ?? newStory} className="col-span-2">
           {onFresh ? S.ending.freshDrill : S.ending.fresh}
         </Button>

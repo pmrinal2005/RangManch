@@ -26,6 +26,57 @@ export const VOICES: Record<Lang, Voices> = {
   or: { narrator: "debasish_or_narration", female: ["barsha_or_stories", "ipsita_or_customer"], male: ["manas_or_customer", "ashis_or_customer"] },
 };
 
+export const PERSONAS = ["playful", "calm", "booming", "urgent", "gentle", "wise"] as const;
+export type Persona = (typeof PERSONAS)[number];
+
+/** Pace and pitch give each role its own way of speaking. */
+const STYLE: Record<Persona, { pace: number; pitch: number }> = {
+  playful: { pace: 1.12, pitch: 0.08 },
+  calm: { pace: 0.92, pitch: -0.02 },
+  booming: { pace: 0.9, pitch: -0.14 },
+  urgent: { pace: 1.18, pitch: 0.03 },
+  gentle: { pace: 0.98, pitch: 0.02 },
+  wise: { pace: 0.86, pitch: -0.08 },
+};
+
+export interface CastMember {
+  id: string;
+  gender?: string;
+  age?: string;
+  persona?: string;
+  size?: string;
+}
+
+export interface CastVoice {
+  speaker: string;
+  pace: number;
+  pitch: number;
+}
+
+/**
+ * The same character gets the same voice in every chapter and, because it comes
+ * from the cast list and not the language, keeps its character after a switch.
+ * A large cast reuses speakers with a shifted pace and pitch.
+ */
+export function castVoice(lang: Lang, who: string, cast: CastMember[]): CastVoice {
+  const speaker = voiceFor(lang, who, cast);
+  const index = cast.findIndex((c) => c.id === who);
+  // The narrator stays level and unhurried, so description never sounds like dialogue.
+  if (index < 0) return { speaker, pace: 0.96, pitch: 0 };
+  const me = cast[index];
+  const persona: Persona = (PERSONAS as readonly string[]).includes(me.persona ?? "")
+    ? (me.persona as Persona)
+    : me.age === "child"
+      ? "playful"
+      : me.size === "large"
+        ? "booming"
+        : PERSONAS[[0, 4, 1][index % 3]];
+  const reused = cast.slice(0, index).filter((c) => voiceFor(lang, c.id, cast) === speaker).length;
+  const shift = reused ? (reused % 2 ? 1 : -1) * Math.ceil(reused / 2) : 0;
+  const clamp = (n: number, min: number, max: number) => Math.round(Math.min(max, Math.max(min, n)) * 100) / 100;
+  return { speaker, pace: clamp(STYLE[persona].pace + shift * 0.07, 0.7, 1.35), pitch: clamp(STYLE[persona].pitch + shift * 0.07, -0.3, 0.3) };
+}
+
 export function voiceFor(lang: Lang, who: string, cast: { id: string; gender?: string; age?: string }[]): string {
   const set = VOICES[lang];
   const index = cast.findIndex((c) => c.id === who);

@@ -23,12 +23,31 @@ const RecordSchema = z.object({
   story: StorySchema,
   scenes: z.array(SceneSchema).min(4).max(4),
   endings: z.object({ safe: z.array(SceneSchema).length(2).optional(), unsafe: z.array(SceneSchema).length(2).optional() }),
-  assets: z.array(AssetSchema).max(30),
+  assets: z.array(AssetSchema).max(60),
   /* Project setup. Stories saved before it existed have none of these. */
   name: z.string().max(80).optional(),
   aspect: z.enum(ASPECT_IDS).optional(),
   length: z.enum(LENGTHS).optional(),
   /** Longer stories: the chapters before the last one, which is `story` and `scenes`. */
+  /* The story map. Stories saved before it have none. */
+  map: z
+    .object({
+      journey: z.object({
+        forks: z.record(z.string(), z.object({ question: z.string(), safe: z.string(), unsafe: z.string(), lang: LangSchema })),
+        taken: z.record(z.string(), z.object({ label: z.string(), kind: z.enum(["choice", "twist", "drawing"]) })),
+        finished: z.array(z.string()),
+      }),
+      decisions: z.array(
+        z.object({ code: z.string(), step: z.string(), kind: z.enum(["choice", "twist", "drawing"]), question: z.string(), label: z.string(), other: z.string(), rating: z.enum(["safe", "caution", "risky"]), lang: LangSchema, player: z.string().optional() }),
+      ),
+      chapters: z.array(z.object({ code: z.string().max(4), story: StorySchema, scenes: z.array(SceneSchema).length(4) })).max(40),
+      endings: z.record(z.string(), z.array(SceneSchema).length(2)),
+      /** The road of the saved ending. */
+      last: z.string().max(4),
+      sealed: z.record(z.string(), z.string()).optional(),
+      coop: z.object({ players: z.tuple([z.object({ name: z.string().max(20), lang: LangSchema }), z.object({ name: z.string().max(20), lang: LangSchema })]) }).optional(),
+    })
+    .optional(),
   earlier: z.array(z.object({ code: z.string().max(4), story: StorySchema, scenes: z.array(SceneSchema).length(4), verdict: VerdictSchema })).max(3).optional(),
 });
 export type RecentRecord = z.infer<typeof RecordSchema> & { audio: Record<string, ArrayBuffer> };
@@ -125,6 +144,9 @@ export async function loadRecent(id: string): Promise<RecentRecord | null> {
     const all = [...scenes, ...(endings.safe ?? []), ...(endings.unsafe ?? [])];
     const bad = [...checkStoryRefs(story), ...all.flatMap((s) => checkSceneRefs(story, s)), ...assets.flatMap(checkAssetRefs)];
     for (const c of parsed.data.earlier ?? []) bad.push(...checkStoryRefs(c.story), ...c.scenes.flatMap((s) => checkSceneRefs(c.story, s)));
+    // A damaged branch is dropped with its map, never the story itself.
+    const map = parsed.data.map;
+    if (map && map.chapters.some((c) => checkStoryRefs(c.story).length || c.scenes.some((s) => checkSceneRefs(c.story, s).length))) delete parsed.data.map;
     if (bad.length) return null;
     const audio: Record<string, ArrayBuffer> = {};
     for (const [k, v] of Object.entries((raw?.audio ?? {}) as Record<string, unknown>)) if (v instanceof ArrayBuffer) audio[k] = v;

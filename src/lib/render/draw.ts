@@ -1,3 +1,5 @@
+import { speakerOf } from "../story/cast";
+import { drawAtmosphere } from "./atmosphere";
 import type { Entity, Emotion, Palette, Placement, Story } from "../contracts";
 import { FRAMES, type Frame } from "../format";
 import { composePlaces } from "./compose";
@@ -319,24 +321,64 @@ function cameraAt(story: Story, assets: AssetMap, tl: Timeline, tMs: number): Ca
   const target = tl.question?.asker ?? tl.scene.focus;
   const place = tl.scene.place.find((p) => p.ref === target);
   if (tl.prelude) return { cx: W / 2, cy: middle - lift, zoom: 1 };
-  if (!place) return { cx: W / 2, cy: middle, zoom: 1 };
-  const k = tl.reduced ? 1 : easeInOut(tMs / 1700);
-  // Other frames are already filled, so the camera barely pushes in and nobody is trimmed.
-  const zoom = 1 + (tl.question ? (tall ? 0.2 : 0.05) : tall ? 0.09 : 0.03) * k;
-  const head = headOf(story, assets, place);
-  const halfW = frame.w / 2 / zoom;
-  const halfH = frame.h / 2 / zoom;
+  // Reduced motion: no travelling, zooming or shaking.
+  const move = tl.reduced ? undefined : tl.camera;
+  const whole = Number.isFinite(tl.durationMs) ? easeInOut(clamp01(tMs / Math.max(1, tl.durationMs))) : 0;
   const clampTo = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
-  const acrossX = clampTo(W / 2 + (head.x - W / 2) * k, W / 2 - frame.w / 2 + halfW, W / 2 + frame.w / 2 - halfW);
-  if (tl.question) {
-    // Keep the asker's face between the bubble above and the answer dock below.
-    const to = tall ? Math.min(H + LIFT - halfH, Math.max(halfH, head.y + 90)) : clampTo(head.y + frame.h * 0.1, frame.top + halfH, frame.top + frame.h - halfH);
-    return { zoom, cx: acrossX, cy: middle + (to - middle) * k };
+  const baseY = tall ? H / 2 + LIFT : middle;
+  // Keeps a zoomed view inside the painted picture, so no empty edge can show.
+  const framed = (cam: Camera): Camera => {
+    const halfW = frame.w / 2 / cam.zoom;
+    const halfH = frame.h / 2 / cam.zoom;
+    return {
+      zoom: cam.zoom,
+      cx: clampTo(cam.cx, W / 2 - frame.w / 2 + halfW, W / 2 + frame.w / 2 - halfW),
+      cy: tall ? clampTo(cam.cy, halfH, H - halfH + LIFT) : clampTo(cam.cy, frame.top + halfH, frame.top + frame.h - halfH),
+    };
+  };
+
+  let cam: Camera;
+  if (!tl.question && move === "drift") {
+    const zoom = tall ? 1.09 : 1.05;
+    const slack = frame.w / 2 - frame.w / 2 / zoom;
+    const way = tl.scene.id.charCodeAt(tl.scene.id.length - 1) % 2 ? 1 : -1;
+    cam = { zoom, cx: W / 2 + way * slack * (whole * 2 - 1), cy: baseY };
+  } else if (!tl.question && move === "pull") {
+    const zoom = 1 + (tall ? 0.13 : 0.07) * (1 - whole);
+    const head = place ? headOf(story, assets, place) : { x: W / 2, y: baseY };
+    cam = { zoom, cx: W / 2 + (head.x - W / 2) * (1 - whole) * 0.5, cy: baseY };
+  } else if (!place) {
+    cam = { cx: W / 2, cy: middle, zoom: 1 };
+  } else {
+    const k = tl.reduced ? 1 : easeInOut(tMs / (move === "push" ? 2600 : 1700));
+    // Other frames are already filled, so the camera barely pushes in and nobody is trimmed.
+    let zoom = 1 + (tl.question ? (tall ? 0.2 : 0.05) : tall ? 0.09 : 0.03) * k;
+    if (move === "push" && !tl.question) zoom = 1 + (tall ? 0.15 : 0.07) * (k * 0.65 + whole * 0.35);
+    if (move === "hold") zoom = 1;
+    if (tl.reduced && !tl.question) zoom = 1;
+    const head = headOf(story, assets, place);
+    const halfW = frame.w / 2 / zoom;
+    const halfH = frame.h / 2 / zoom;
+    const acrossX = clampTo(W / 2 + (head.x - W / 2) * k, W / 2 - frame.w / 2 + halfW, W / 2 + frame.w / 2 - halfW);
+    if (tl.question) {
+      // Keep the asker's face between the bubble above and the answer dock below.
+      const to = tall ? Math.min(H + LIFT - halfH, Math.max(halfH, head.y + 90)) : clampTo(head.y + frame.h * 0.1, frame.top + halfH, frame.top + frame.h - halfH);
+      return { zoom, cx: acrossX, cy: middle + (to - middle) * k };
+    }
+    const cy = tall
+      ? clampTo(H / 2 + (head.y + 70 - H / 2) * k * 0.7, halfH, H - halfH) + LIFT
+      : clampTo(middle + (head.y + 70 - middle) * k * 0.5, frame.top + halfH, frame.top + frame.h - halfH);
+    cam = { zoom, cx: acrossX, cy };
   }
-  const cy = tall
-    ? clampTo(H / 2 + (head.y + 70 - H / 2) * k * 0.7, halfH, H - halfH) + LIFT
-    : clampTo(middle + (head.y + 70 - middle) * k * 0.5, frame.top + halfH, frame.top + frame.h - halfH);
-  return { zoom, cx: acrossX, cy };
+  // A short, decaying jolt for a surprise or an emergency.
+  if (move === "shake" && tMs < 750) {
+    const fade = 1 - tMs / 750;
+    const zoom = Math.max(cam.zoom, 1.06);
+    const at = framed({ zoom, cx: cam.cx, cy: cam.cy });
+    const amp = 6 * fade;
+    return framed({ zoom, cx: at.cx + Math.sin(tMs / 23) * amp, cy: at.cy + Math.cos(tMs / 31) * amp * 0.7 });
+  }
+  return move ? framed(cam) : cam;
 }
 
 /**
@@ -414,19 +456,27 @@ function drawCaption(ctx: Ctx, story: Story, assets: AssetMap, tl: Timeline, tMs
     ctx.fillStyle = p.light;
     ctx.fillRect(tx - 9, y + h - 6, 18, 6.5);
   }
-  if (speaker) {
-    const tag = Math.max(15, size * 0.6);
-    const th = tag * 1.7;
-    ctx.font = `700 ${tag}px ${tl.font}`;
-    const tw = ctx.measureText(speaker.nameLocal).width + 20;
-    roundRect(ctx, x + 12, y - th * 0.58, tw, th, th / 2);
-    ctx.fillStyle = p.ink;
-    ctx.fill();
-    ctx.fillStyle = p.light;
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    ctx.fillText(speaker.nameLocal, x + 22, y - th * 0.06);
+  // Who is speaking: name and colour. The narrator has a tag and border of their own.
+  const voice = speakerOf(story, line.who);
+  if (voice.narrator) {
+    ctx.setLineDash([2, 7]);
+    ctx.strokeStyle = voice.color;
+    roundRect(ctx, x + 4, y + 4, w - 8, h - 8, 14);
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.setLineDash([]);
   }
+  const tag = Math.max(15, size * 0.6);
+  const th = tag * 1.7;
+  ctx.font = `700 ${tag}px ${tl.font}`;
+  const tw = ctx.measureText(voice.name).width + 20;
+  roundRect(ctx, x + 12, y - th * 0.58, tw, th, th / 2);
+  ctx.fillStyle = voice.color;
+  ctx.fill();
+  ctx.fillStyle = "#fff8ea";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(voice.name, x + 22, y - th * 0.06);
   ctx.font = font;
   ctx.fillStyle = p.ink;
   ctx.textAlign = "center";
@@ -530,6 +580,23 @@ export function draw(ctx: Ctx, story: Story, assets: AssetMap, source: Timeline,
   }
   const places = [...scene.place].sort((a, b) => a.z - b.z);
   const asker = timeline.question?.asker;
+  // A live cast: a soft pool of light in the speaker's own colour.
+  const talking = line && !asker ? places.find((q) => q.ref === line.who) : undefined;
+  if (talking && line) {
+    const fade = timeline.reduced ? 1 : clamp01((tMs - line.startMs) / 260) * clamp01((line.endMs - tMs) / 200);
+    ctx.save();
+    ctx.globalAlpha = 0.55 * fade;
+    ctx.translate(talking.x + (timeline.reduced ? 0 : talking.travel * easeInOut(clamp01(tMs / Math.max(1, timeline.durationMs)))), talking.y);
+    ctx.scale(1, 0.24);
+    const spot = ctx.createRadialGradient(0, 0, 6, 0, 0, 86);
+    spot.addColorStop(0, speakerOf(story, line.who).color);
+    spot.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = spot;
+    ctx.beginPath();
+    ctx.arc(0, 0, 86, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
   for (const place of places) if (place.ref !== asker) drawPlacement(ctx, story, assets, timeline, tMs, place, line);
   ctx.restore();
 
@@ -545,6 +612,7 @@ export function draw(ctx: Ctx, story: Story, assets: AssetMap, source: Timeline,
       ctx.restore();
     }
   }
+  if (timeline.mood && !timeline.prelude) drawAtmosphere(ctx, timeline.mood, timeline.moodFrom, frame, tMs, timeline.reduced);
   if (timeline.tone === "safe") {
     const sweep = timeline.reduced ? 0.5 : easeInOut(tMs / 1600);
     const reach = Math.max(420, frame.w * 1.1);

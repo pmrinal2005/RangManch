@@ -1,10 +1,14 @@
 "use client";
 import { motion } from "motion/react";
+import { Pencil, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
+import { PLAYER_COLORS, turnOf } from "@/lib/state/journey";
 import { useRecorder } from "@/lib/hooks/useRecorder";
 import { engine, useApp } from "@/lib/state/engine";
-import { S } from "@/lib/strings";
-import { cx } from "../common/Button";
+import { LANGUAGE_NAMES, S } from "@/lib/strings";
+import { Button, cx } from "../common/Button";
+import { DrawTwist } from "./DrawTwist";
+import { TwistPanel } from "./TwistPanel";
 import { MicButton } from "../home/MicButton";
 import { Waveform } from "../home/Waveform";
 
@@ -27,6 +31,13 @@ export function AnswerDock({ docked }: { docked?: boolean }) {
   });
   const { reset, state, cancel } = rec;
   const judging = phase === "judging";
+  const [panel, setPanel] = useState<"twist" | "draw" | null>(null);
+  const { mode, doodled, coop, chapter, totalChapters } = useApp();
+  // Ambient sound stays out of the microphone.
+  useEffect(() => {
+    engine.hush(state === "recording" || state === "requesting");
+    return () => engine.hush(false);
+  }, [state]);
   useEffect(() => {
     if (phase === "answering" && state === "processing") reset();
   }, [phase, state, reset]);
@@ -47,6 +58,8 @@ export function AnswerDock({ docked }: { docked?: boolean }) {
           ? S.composer.stop
           : S.question.say;
   const labels = { safe: story.question.safeLabel, unsafe: story.question.unsafeLabel };
+  const twistable = engine.canTwist;
+  const turn = coop ? turnOf(chapter, totalChapters) : 0;
 
   return (
     <motion.section
@@ -60,6 +73,11 @@ export function AnswerDock({ docked }: { docked?: boolean }) {
         docked ? "md:mt-3" : "md:absolute md:inset-x-2 md:bottom-2",
       )}
     >
+      {coop && (
+        <p className="mb-2 text-center text-meta font-extrabold" style={{ color: PLAYER_COLORS[turn] }}>
+          {coop.players[turn].name}&apos;s turn · {LANGUAGE_NAMES[coop.players[turn].lang].english}
+        </p>
+      )}
       {speak && (
         <Waveform bars={24} height={40} mode={state === "recording" ? "live" : judging ? "flat" : "idle"} levels={rec.levels}>
           <MicButton
@@ -117,6 +135,41 @@ export function AnswerDock({ docked }: { docked?: boolean }) {
           );
         })}
       </div>
+      <div className={cx("mt-2.5 grid gap-2.5", mode === "open" && "grid-cols-2")}>
+        <Button
+          className="!min-h-11 !px-2"
+          icon={<Sparkles size={16} aria-hidden />}
+          disabled={judging || !twistable}
+          title={twistable ? undefined : "Your own twist needs a live story made with a Sarvam key"}
+          onClick={() => {
+            cancel();
+            setPanel("twist");
+          }}
+        >
+          {mode === "drill" ? "Say what you'd do" : "Speak your own twist"}
+        </Button>
+        {mode === "open" && (
+          <Button
+            className="!min-h-11 !px-2"
+            icon={<Pencil size={16} aria-hidden />}
+            disabled={judging}
+            onClick={() => {
+              cancel();
+              setPanel("draw");
+            }}
+          >
+            Draw a twist
+          </Button>
+        )}
+      </div>
+      {!twistable && <p className="mt-1.5 text-center text-tiny text-text-2">Spoken twists need a live story with a Sarvam key.</p>}
+      {doodled && (
+        <p role="status" className="mt-1.5 text-center text-meta font-semibold">
+          Your {doodled} is ready. Now choose what happens.
+        </p>
+      )}
+      {panel === "twist" && <TwistPanel onClose={() => setPanel(null)} />}
+      {panel === "draw" && <DrawTwist onClose={() => setPanel(null)} />}
     </motion.section>
   );
 }

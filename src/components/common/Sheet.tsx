@@ -16,6 +16,7 @@ export function Sheet({
   width,
   footer,
   children,
+  keepOpen,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -26,6 +27,8 @@ export function Sheet({
   width?: string;
   footer?: ReactNode;
   children: ReactNode;
+  /** A stray tap outside must not throw away work in progress. */
+  keepOpen?: boolean;
 }) {
   const container = useLayerRoot();
   return (
@@ -34,6 +37,7 @@ export function Sheet({
         <Radix.Overlay className="veil fixed inset-0 z-50 bg-black/60" />
         <Radix.Content
           data-side={side}
+          onInteractOutside={keepOpen ? (e) => e.preventDefault() : undefined}
           {...(description ? {} : { "aria-describedby": undefined })}
           className={cx(
             "sheet fixed inset-x-0 bottom-0 z-50 flex max-h-[88dvh] flex-col rounded-t-stage border border-line bg-overlay text-text shadow-float outline-none",

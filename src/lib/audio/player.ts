@@ -52,6 +52,13 @@ export class StagePlayer {
     return this.ctx;
   }
 
+  /** The voices' audio context, for ambient sound. Null before the first tap. */
+  shared(): AudioContext | null {
+    if (!this.ctx && !tappedYet()) return null;
+    const ctx = this.context();
+    return this.deafAt === null ? ctx : null;
+  }
+
   /** Call from a tap, so the browser allows sound later on. */
   async unlock(): Promise<void> {
     const ctx = this.context();

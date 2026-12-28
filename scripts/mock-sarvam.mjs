@@ -84,7 +84,10 @@ function decision(model, q, key, body) {
   const ids = Object.keys(q.criteria);
   let pick = ids[0];
   let p = 0.95;
-  if (key === "branch") {
+  if (key === "rating") {
+    const said = String(body.state.listenerSaid);
+    pick = said.includes("MOCK-UNSAFE") ? "risky" : said.includes("MOCK-PARTLY") ? "caution" : "safe";
+  } else if (key === "branch") {
     const said = String(body.state.answerEn);
     pick = said.includes("MOCK-UNSAFE") ? "unsafe" : said.includes("MOCK-OFF") ? "unclear" : "safe";
     if (said.includes("MOCK-LOW")) p = 0.7;
@@ -117,7 +120,10 @@ export function startMock(port) {
           if (json.response_format.json_schema?.name === "drawing") out = drawing(user.includes("mistaken for \"") ? "repaired" : "first");
           else if (system.startsWith("You name a short storybook")) out = { title: "Peacock and crow", brief: "A peacock and a crow." };
           else if (system.includes("plan the whole story")) out = system.includes("SAFETY DRILL") ? drillSpine : openSpine;
-          else if (json.messages[0].content.includes("TASK: write chapter")) {
+          else if (system.includes("TASK: write the twist ending")) {
+            const who = user.includes("Rules from the page") ? "worker" : "crow";
+            out = { entities: who === "crow" ? [entity("elephant", "creature", false)] : [], scenes: [scene(who === "crow" ? "elephant" : who, "The twist happens."), scene(who, "And they finish.")] };
+          } else if (json.messages[0].content.includes("TASK: write chapter")) {
             const n = (system.match(/write chapter (\d+)/) ?? [])[1];
             // One newcomer per chapter, different on each road.
             const who = `fox${n}${user.includes("(daring): ") && user.lastIndexOf("(daring): ") > user.lastIndexOf("(careful): ") ? "d" : "c"}`;

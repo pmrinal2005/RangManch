@@ -1,4 +1,5 @@
 import type { AspectId, Length } from "../format";
+import { NO_JOURNEY, type Coop, type Decision, type Journey } from "./journey";
 import type { Answer, Extraction, Lang, Mode, Scene, Slot, Story, Verdict } from "../contracts";
 
 export type Phase =
@@ -37,6 +38,8 @@ export interface Chapter {
   story: Story;
   slotScene: Partial<Record<Slot, string>>;
   verdict: Verdict | null;
+  /** The road taken from here: a preset ("s"/"u") or a twist letter. */
+  step?: string;
 }
 
 export interface AppState {
@@ -67,6 +70,15 @@ export interface AppState {
   book: Chapter[];
   /** True while the next chapter is being written. */
   writing: boolean;
+
+  /** Two players sharing the mic, or null for solo. */
+  coop: Coop | null;
+  /** Choices along the road now being played. */
+  decisions: Decision[];
+  /** Everything explored so far, for the story map. */
+  journey: Journey;
+  /** A sketch waiting to join the next part of a finished or sample story. */
+  doodled: string | null;
 
   brief: { title: string; brief: string; sample: boolean } | null;
   story: Story | null;
@@ -146,6 +158,10 @@ export const initialState: AppState = {
   totalChapters: 1,
   book: [],
   writing: false,
+  coop: null,
+  decisions: [],
+  journey: NO_JOURNEY,
+  doodled: null,
   brief: null,
   story: null,
   language: null,

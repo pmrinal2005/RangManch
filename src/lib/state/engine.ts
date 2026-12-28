@@ -28,6 +28,15 @@ import {
   type Story,
   type Verdict,
 } from "../contracts";
+import { HeardResponse, TwistResponse, type Asset } from "../contracts";
+import { Ambience } from "../audio/ambience";
+import { restoreSession, sessionOf } from "../api";
+import { verdictOfStep } from "../story/branch";
+import { doodleEntity, placeDoodle, withDoodle } from "../story/doodle";
+import { WORDS } from "../story/words";
+import { cameraFor, moodOf } from "../story/mood";
+import { isFixtureId } from "@/fixtures/stories";
+import { forkOf, NO_JOURNEY, ratingOf, turnOf, type ChoiceKind, type Coop, type Decision, type Journey, type Rating } from "./journey";
 import { cleanName, FRAMES, rememberAspect, type AspectId, type Length } from "../format";
 import { loadStageFont, stageFont } from "../fonts";
 import { CAPTION_SIZE, drawAssetSquare } from "../render/draw";
@@ -88,9 +97,21 @@ export interface Setup {
   name: string;
   aspect: AspectId;
   length: Length;
+  coop?: Coop | null;
 }
 
-const codeOf = (book: Chapter[]) => book.map((c) => c.verdict?.[0] ?? "").join("");
+/** The road taken: one step per chapter that has been answered. */
+const codeOf = (book: Chapter[]) => book.map((c) => c.step ?? c.verdict?.[0] ?? "").join("");
+const uniqueById = <T extends { id: string }>(list: T[]) => list.filter((e, i) => list.findIndex((o) => o.id === e.id) === i);
+
+/** Everything a comic strip needs, in story order. */
+export interface ComicData {
+  title: string;
+  mode: AppState["mode"];
+  coop: Coop | null;
+  chapters: { story: Story; scenes: Scene[]; turn?: Decision }[];
+  assets: AssetMap;
+}
 
 /** A finished story: a showcase, or one saved on this device. It never calls the server. */
 interface StillSource {
@@ -98,6 +119,8 @@ interface StillSource {
   audio: (lineId: string, lang: Lang) => Promise<ArrayBuffer | null>;
   /** Null when the story only exists in one language. */
   translate: ((lang: Lang) => Version) | null;
+  /** A saved live story may still grow new branches. */
+  grow?: boolean;
 }
 
 interface SpokenLine {
@@ -110,6 +133,18 @@ export class StoryEngine {
   private state: AppState = initialState;
   private listeners = new Set<() => void>();
   readonly player = new StagePlayer();
+  private ambience = new Ambience();
+  /** The mic is open: ambient sound stays out of the recording. */
+  private hushed = false;
+  /** Every chapter reached, by road, so any fork can be revisited. */
+  private shelf = new Map<string, Chapter>();
+  /** Scenes this device added a drawing to, by new id. */
+  private localDoodles = new Map<string, { baseId: string; asset: Asset; name: string; say: boolean }>();
+  private pendingDoodle: { asset: Asset; name: string } | null = null;
+  private savedAudio: Record<string, ArrayBuffer> = {};
+  private savedRoad = "";
+  private grew = false;
+  private chooseAt = false;
 
   /** Read by the canvas on every frame. Not part of React state. */
   assets: AssetMap = {};
@@ -184,6 +219,7 @@ export class StoryEngine {
     this.navigate = navigate;
     const online = () => this.patch({ online: navigator.onLine });
     const hidden = () => {
+      if (document.hidden) this.ambience.set(this.player.shared(), null, false);
       if (document.hidden) this.player.pause();
       else if (!this.state.paused) this.player.resume();
     };
@@ -329,6 +365,15 @@ export class StoryEngine {
     this.dialogPaused = false;
     this.relaunched = false;
     this.liveNote = false;
+    this.shelf.clear();
+    this.localDoodles.clear();
+    this.pendingDoodle = null;
+    this.savedAudio = {};
+    this.savedRoad = "";
+    this.grew = false;
+    this.chooseAt = false;
+    this.hushed = false;
+    this.ambience.set(this.player.shared(), null, false);
     this.advanced = true;
     this.lastLine = null;
     this.home = null;
@@ -380,7 +425,7 @@ export class StoryEngine {
   /* ---------- live story ---------- */
 
   async submitIdea(idea: { audio: Blob; hint?: string } | { text: string }, setup: Setup) {
-    const chosen = { aspect: setup.aspect, length: setup.length, projectName: cleanName(setup.name) || null };
+    const chosen = { aspect: setup.aspect, length: setup.length, projectName: cleanName(setup.name) || null, coop: setup.coop ?? null };
     if (!this.flow("SEND", { origin: "live", mode: "open", error: false, composerNote: null, choiceOrder: this.shuffled(), launch: "composer", ...chosen })) return;
     // The words stay in the box until a story actually starts, so nothing typed is ever lost.
     if ("text" in idea) this.patch({ draft: idea.text });
@@ -432,7 +477,10 @@ export class StoryEngine {
       this.flow("BRIEF_OK", { brief: { title: brief.title, brief: brief.brief, sample: brief.sample }, language: brief.language, totalChapters: brief.chapters });
       if (setup.length !== "short" && brief.chapters === 1) this.toast(S.toast.sampleShort);
       this.showTitle(this.state.projectName ?? brief.title, brief.brief, brief.language);
-      await this.runSpine(brief.storyId, brief.language, signal);
+      for (const p of this.state.coop?.players ?? []) void loadStageFont(p.lang, brief.title);
+      // Co-op: the first chapter is told in the first turn's language.
+      const coop = this.state.coop;
+      await this.runSpine(brief.storyId, coop ? coop.players[turnOf(0, brief.chapters)].lang : brief.language, signal);
     } catch (e) {
       this.fail(e);
     }
@@ -815,6 +863,7 @@ export class StoryEngine {
       this.patch({ assetTick: this.state.assetTick + 1 });
     }
     let scene = this.state.scenes[id];
+    const before = this.timeline.prelude ? undefined : this.timeline.mood;
     const slots = { ...this.state.slots };
     for (const s of SLOTS) if (slots[s] === "playing") slots[s] = "played";
     slots[slot] = "playing";
@@ -833,6 +882,7 @@ export class StoryEngine {
       if (asked) this.hear([heardKey(id, asked.id), ...(again ? [heardKey(id, q.reaskId)] : [])]);
       // The question has its own bubble, so it is not captioned twice.
       this.timeline = { ...this.timelineFor(scene), captions: false, question: { asker: q.asker, tiltFrom: again ? 0 : undefined } };
+      this.rememberFork();
     } else {
       this.patch(patch);
       const verdict = this.state.answer?.verdict;
@@ -856,12 +906,16 @@ export class StoryEngine {
     setTimeout(() => {
       if (this.player.blocked && !this.state.paused) this.patch({ needsTap: true });
     }, 450);
+    const verdict = this.state.answer?.verdict;
+    const mood = moodOf(scene, this.state.mode, slot, verdict === "unclear" ? undefined : verdict);
+    this.timeline = { ...this.timeline, mood, moodFrom: before ?? mood, camera: cameraFor(scene, this.state.mode, slot, mood) };
   }
 
   /** Called once per frame by the canvas. Returns scene time. */
   frame(): number {
     const t = this.player.now();
     const tl = this.timeline;
+    this.syncAmbience(Boolean(lineAt(tl, t)));
     if (tl.prelude) return t;
     if (this.player.deaf && !this.state.soundMissing) this.patch({ soundMissing: true });
     const line = lineAt(tl, t);
@@ -898,6 +952,7 @@ export class StoryEngine {
       if (this.state.answer?.verdict === "safe") this.timeline = { ...this.timeline, confettiFrom: this.player.now() };
       this.setSlot("ending-2", "played");
       this.hearSlots(SLOTS.length);
+      this.rememberEnding();
       this.flow("FINISH", { speaking: null });
       void this.keepStory();
     }
@@ -949,6 +1004,8 @@ export class StoryEngine {
         return;
       }
       this.patch({ answer: result, chosen: verdict, path: verdict === this.state.path ? verdict : null });
+      const q = this.story.question;
+      this.decide(verdict[0], "choice", verdict === "safe" ? q.safeLabel : q.unsafeLabel, ratingOf(verdict));
       if (this.state.chapter < this.state.totalChapters - 1) {
         await this.nextChapter(verdict, result, signal);
         return;
@@ -956,8 +1013,7 @@ export class StoryEngine {
       await Promise.all([this.loadEndings(verdict, signal), delay(result.heardEnglish ? 1900 : 700, signal)]);
       if (signal.aborted) return;
       this.stopThinking();
-      const { book, chapter } = this.state;
-      if (book[chapter]) this.patch({ book: book.map((c, i) => (i === chapter ? { ...c, verdict } : c)) });
+      this.keepChapter(verdict, verdict[0]);
       this.flow("RESOLVE", { path: verdict });
       this.enter("ending-1");
     } catch (e) {
@@ -981,38 +1037,55 @@ export class StoryEngine {
   /* ---------- chapters ---------- */
 
   /** The chapter on stage, as it will be kept. The first one is made on the first choice. */
-  private currentChapter(verdict: Verdict | null): Chapter {
+  private currentChapter(verdict: Verdict | null, step?: string): Chapter {
     const { book, chapter, slotScene } = this.state;
     const main = Object.fromEntries(MAIN_SLOTS.map((s) => [s, slotScene[s]]));
     const held = book[chapter];
     const code = held?.code ?? codeOf(book.slice(0, chapter));
     // The endings belong to the last chapter and are remembered so it can be revisited.
     const ends = slotScene["ending-1"] ? { "ending-1": slotScene["ending-1"], "ending-2": slotScene["ending-2"] } : {};
-    return { code, story: this.story, slotScene: { ...main, ...ends }, verdict: verdict ?? held?.verdict ?? null };
+    return { code, story: this.story, slotScene: { ...main, ...ends }, verdict: verdict ?? held?.verdict ?? null, step: step ?? held?.step };
+  }
+
+  private keepChapter(verdict: Verdict, step: string) {
+    const { book, chapter } = this.state;
+    const done = this.currentChapter(verdict, step);
+    this.patch({ book: [...book.slice(0, chapter), done, ...book.slice(chapter + 1)] });
+    this.shelf.set(done.code, done);
   }
 
   /** A midway choice: go on to the chapter it leads to, writing it first if this is a new road. */
   private async nextChapter(verdict: Verdict, answer: Answer, signal: AbortSignal) {
-    const { chapter, book } = this.state;
-    const done = this.currentChapter(verdict);
-    const trail = [...book.slice(0, chapter).map((c) => c.verdict as Verdict), verdict];
-    const known = book[chapter]?.verdict === verdict ? book[chapter + 1] : undefined;
+    const { chapter, book, coop, totalChapters } = this.state;
+    const step: string = verdict[0];
+    const done = this.currentChapter(verdict, step);
+    const road = `${done.code}${step}`;
+    const language = coop ? coop.players[turnOf(chapter + 1, totalChapters)].lang : this.state.language;
+    const seen = book[chapter]?.step === step ? book[chapter + 1] : this.shelf.get(road);
+    const known = seen && (this.still || seen.story.language === language) ? seen : undefined;
     let shelf: Chapter[];
-    if (known) shelf = book.map((c, i) => (i === chapter ? done : c));
+    if (known && book[chapter]?.step === step) shelf = book.map((c, i) => (i === chapter ? done : c));
+    else if (known) shelf = [...book.slice(0, chapter), done, { ...known, verdict: null, step: undefined }];
     else {
-      // A finished story holds only the road that was taken.
-      if (this.still) throw new ApiError("unavailable", "chapter");
+      // A finished story holds only the roads that were taken.
+      if (this.still && !this.still.grow) throw new ApiError("unavailable", "chapter");
       this.patch({ writing: true });
-      const c = this.api("chapter", { storyId: this.story.id, language: this.state.language, trail });
+      const c = this.api("chapter", { storyId: this.story.id, language, trail: [...road] });
       const res = await call(c.path, c.body, ChapterResponse, c.opts);
       if (signal.aborted) return;
       const problems = checkStoryRefs(res.story);
       const slotScene = Object.fromEntries(res.scenes.map((s) => [s.slot, s.id]));
       if (problems.length || MAIN_SLOTS.some((s) => !slotScene[s])) throw new ApiError("bad-response", "chapter", problems[0]);
       this.learnScenes(res.scenes, res.story);
+      this.grew = true;
       // Another road replaces everything that followed this choice.
-      shelf = [...book.slice(0, chapter), done, { code: codeOf([...book.slice(0, chapter), done]), story: res.story, slotScene, verdict: null }];
+      shelf = [...book.slice(0, chapter), done, { code: road, story: res.story, slotScene, verdict: null }];
     }
+    this.shelf.set(done.code, done);
+    const next = shelf[chapter + 1];
+    this.shelf.set(next.code, next);
+    await loadStageFont(next.story.language, next.story.title + next.story.question.text);
+    this.joinPending(next);
     await delay(answer.heardEnglish ? 1500 : 500, signal);
     this.stopThinking();
     this.hearSlots(MAIN_SLOTS.length);
@@ -1030,6 +1103,8 @@ export class StoryEngine {
       if (scene?.lines.every((l) => this.clips.has(this.clipKey(l.id)))) slots[slot] = "ready";
     }
     const ends = next.slotScene["ending-1"] && next.verdict ? next.verdict : null;
+    // Each chapter speaks its own language: in co-op, the language of whose turn it is.
+    if (next.story.language !== this.state.language) this.versions.clear();
     if (ends) slots["ending-1"] = slots["ending-2"] = "ready";
     // Whatever is playing now must not move the new chapter along.
     this.advanced = true;
@@ -1037,6 +1112,7 @@ export class StoryEngine {
       book,
       chapter: index,
       story: next.story,
+      language: next.story.language,
       slotScene: next.slotScene,
       slots,
       slot: "scene-1",
@@ -1060,11 +1136,15 @@ export class StoryEngine {
           const scene = this.state.scenes[next.slotScene[slot] as string];
           const q = next.story.question;
           const lines = slot === "question" ? [...scene.lines, { id: q.reaskId, text: q.reask, who: q.asker }] : scene.lines;
-          await this.voice(lines, signal, this.state.language, next.story);
+          await this.voice(lines, signal, next.story.language, next.story);
           // The viewer may have moved to another chapter meanwhile.
           if (signal.aborted || this.state.chapter !== index || this.state.slotScene[slot] !== scene.id) return;
           if (this.state.slots[slot] === "drawing") this.setSlot(slot, "ready");
           if (this.waitingFor === slot) this.enter(slot);
+          if (slot === "question" && this.chooseAt) {
+            this.chooseAt = false;
+            this.jump("question");
+          }
         }
       } finally {
         this.pendingScenes--;
@@ -1073,12 +1153,16 @@ export class StoryEngine {
   }
 
   /** Characters and props that first appear in a later chapter are drawn as it opens. */
-  private fetchNewcomers(story: Story) {
-    const fresh = [...new Set(story.entities.map((m) => m.assetId))].filter((id) => !this.state.assetOrder.includes(id));
-    if (!fresh.length) return;
+  private fetchNewcomers(story: Story): Promise<void> {
+    const unseen = [...new Set(story.entities.map((m) => m.assetId))].filter((id) => !this.state.assetOrder.includes(id));
+    // A saved story already holds its drawings; only the rest need asking for.
+    const held = unseen.filter((id) => this.assets[id]);
+    if (held.length) this.patch({ assetOrder: [...this.state.assetOrder, ...held], assetStatus: { ...this.state.assetStatus, ...Object.fromEntries(held.map((id) => [id, "ready" as const])) } });
+    const fresh = unseen.filter((id) => !this.assets[id]);
+    if (!fresh.length) return Promise.resolve();
     this.patch({ assetOrder: [...this.state.assetOrder, ...fresh], assetStatus: { ...this.state.assetStatus, ...Object.fromEntries(fresh.map((id) => [id, "queued" as const])) } });
     const { signal } = this.session;
-    void (async () => {
+    return (async () => {
       for (const id of fresh) await this.fetchAsset(id, story, false, signal);
     })().catch(() => undefined);
   }
@@ -1108,9 +1192,10 @@ export class StoryEngine {
     this.patch({ slotScene, slots: { ...this.state.slots, question: "played", "ending-1": "waiting", "ending-2": "waiting" } });
 
     const code = codeOf(this.state.book.slice(0, this.state.chapter));
-    const key = `${code}|${verdict}`;
+    const key = `${code}${verdict[0]}`;
     let pair = this.endings[key];
-    if (!pair && this.still) {
+    // Saved endings are filed by road above; a growing multi-chapter story writes the rest.
+    if (!pair && this.still && (this.state.totalChapters === 1 || !this.still.grow)) {
       const scenes = this.still.endings(verdict, this.state.language ?? this.story.language);
       if (scenes.length < 2) throw new ApiError("unavailable", "ending");
       this.learnScenes(scenes);
@@ -1118,7 +1203,7 @@ export class StoryEngine {
     }
     if (!pair && this.state.totalChapters > 1) {
       this.patch({ writing: true });
-      const trail = [...this.state.book.slice(0, this.state.chapter).map((c) => c.verdict as Verdict), verdict];
+      const trail = [...code, verdict[0]];
       const c = this.api("chapter", { storyId: this.story.id, language: this.state.language, trail });
       const res = await call(c.path, c.body, ChapterResponse, c.opts);
       if (signal.aborted) return;
@@ -1126,6 +1211,7 @@ export class StoryEngine {
       if (!one || !two) throw new ApiError("bad-response", "chapter", "endings");
       this.learnScenes([one, two]);
       this.patch({ writing: false });
+      this.grew = true;
       pair = [one.id, two.id];
     }
     if (pair) {
@@ -1135,6 +1221,7 @@ export class StoryEngine {
       );
       if (signal.aborted) return;
       this.endings[key] = pair;
+      pair = await this.joinEndings(pair, signal);
       this.patch({
         slotScene: { ...this.state.slotScene, "ending-1": pair[0], "ending-2": pair[1] },
         slots: { ...this.state.slots, "ending-1": "ready", "ending-2": "ready" },
@@ -1142,7 +1229,10 @@ export class StoryEngine {
       return;
     }
     const ids = await Promise.all(ENDING_SLOTS.map((s) => this.loadSlot(s, { verdict }, signal)));
-    if (ids[0] && ids[1]) this.endings[key] = [ids[0], ids[1]];
+    if (!ids[0] || !ids[1]) return;
+    this.endings[key] = [ids[0], ids[1]];
+    const [one, two] = await this.joinEndings([ids[0], ids[1]], signal);
+    this.patch({ slotScene: { ...this.state.slotScene, "ending-1": one, "ending-2": two } });
   }
 
   /* ---------- saving on this device ---------- */
@@ -1150,13 +1240,19 @@ export class StoryEngine {
   /** Finished open stories go to "Recent". Drills, recordings and transcripts never do. */
   private async keepStory() {
     const { origin, mode, answer, language } = this.state;
-    if (origin !== "live" || mode !== "open" || !language || !answer || answer.verdict === "unclear") return;
+    if (mode !== "open" || !language || !answer || answer.verdict === "unclear") return;
+    // A saved story that grew a new branch keeps it.
+    if (origin === "replay") {
+      if (this.grew && this.recordId) await this.writeRecord(this.recordId);
+      return;
+    }
+    if (origin !== "live") return;
     const { signal } = this.session;
     this.savedId ??= `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     await this.writeRecord(this.savedId);
     const missing = other(answer.verdict);
-    // A longer story keeps the road that was taken.
-    if (signal.aborted || this.state.totalChapters > 1 || this.endings[`|${missing}`]) return;
+    // A longer story keeps the roads that were taken.
+    if (signal.aborted || this.state.totalChapters > 1 || this.endings[missing[0]]) return;
     // Fetch the road not taken as well, so a replay can go either way offline.
     try {
       const scenes = await Promise.all(ENDING_SLOTS.map((s) => this.fetchScene(s, missing, signal, true)));
@@ -1170,7 +1266,7 @@ export class StoryEngine {
         true,
       );
       if (signal.aborted || this.state.language !== language || !this.savedId) return;
-      this.endings[`|${missing}`] = [scenes[0].id, scenes[1].id];
+      this.endings[missing[0]] = [scenes[0].id, scenes[1].id];
       await this.writeRecord(this.savedId);
     } catch {
       // The replay then offers only the ending that was seen.
@@ -1178,25 +1274,45 @@ export class StoryEngine {
   }
 
   private async writeRecord(id: string) {
-    const { story, scenes, slotScene, language, brief, book, chapter, totalChapters, aspect, length, projectName } = this.state;
+    const { story, scenes, slotScene, language, brief, book, chapter, totalChapters, aspect, length, projectName, journey, decisions } = this.state;
     const main = MAIN_SLOTS.map((s) => scenes[slotScene[s] ?? ""]);
     if (!story || !language || main.some((s) => !s)) return;
-    const code = codeOf(book.slice(0, chapter));
-    const pick = (v: Verdict) => this.endings[`${code}|${v}`]?.map((sid) => scenes[sid]);
+    const road = codeOf(book.slice(0, chapter));
+    const step = book[chapter]?.step ?? this.state.answer?.verdict?.[0] ?? "s";
+    const pick = (v: Verdict) => this.endings[verdictOfStep(step) === v ? road + step : road + v[0]]?.map((sid) => scenes[sid]);
     const endings = { safe: pick("safe"), unsafe: pick("unsafe") };
     const earlier = book.slice(0, chapter).map((c) => ({ code: c.code, story: c.story, scenes: MAIN_SLOTS.map((s) => scenes[c.slotScene[s] ?? ""]), verdict: c.verdict as Verdict }));
     if (earlier.some((c) => c.scenes.some((s) => !s))) return;
-    const lines = [...main, ...(endings.safe ?? []), ...(endings.unsafe ?? [])].flatMap((s) => this.linesOf(s));
-    for (const c of earlier) lines.push(...c.scenes.flatMap((s) => s.lines), { id: c.story.question.reaskId, text: c.story.question.reask, who: c.story.question.asker });
-    const audio: Record<string, ArrayBuffer> = {};
-    for (const l of lines) {
-      const data = this.clips.get(this.clipKey(l.id, language))?.data;
-      if (data) audio[l.id] = data;
-    }
-    // Only what the kept road uses: drawings from abandoned branches stay behind.
-    const used = new Set([story, ...earlier.map((c) => c.story)].flatMap((st) => st.entities.map((e) => e.assetId)));
-    const assets = Object.values(this.assets).flatMap((a) => (a && used.has(a.asset.id) ? [a.asset] : []));
-    const setup = { aspect, length, ...(projectName ? { name: projectName } : {}), ...(totalChapters > 1 ? { earlier } : {}) };
+    // Every branch explored, for the story map.
+    const chapters = [...this.shelf.values()]
+      .map((c) => ({ code: c.code, story: c.story, scenes: MAIN_SLOTS.map((s) => scenes[c.slotScene[s] ?? ""]) }))
+      .filter((c) => c.scenes.every(Boolean))
+      .slice(0, 40);
+    const paths = Object.fromEntries(
+      Object.entries(this.endings).flatMap(([path, pair]) => {
+        const found = pair?.map((sid) => scenes[sid]);
+        return found?.every(Boolean) ? [[path, found]] : [];
+      }),
+    );
+    const audio: Record<string, ArrayBuffer> = { ...this.savedAudio };
+    const collect = (list: SpokenLine[], lang: Lang) => {
+      for (const l of list) {
+        const data = this.clips.get(this.clipKey(l.id, lang))?.data;
+        if (data) audio[l.id] = data;
+      }
+    };
+    for (const c of chapters) collect([...c.scenes.flatMap((s) => s.lines), { id: c.story.question.reaskId, text: c.story.question.reask, who: c.story.question.asker }], c.story.language);
+    collect([...main, ...(endings.safe ?? []), ...(endings.unsafe ?? [])].flatMap((s) => this.linesOf(s)), language);
+    for (const pair of Object.values(paths)) collect(pair.flatMap((s) => s.lines), language);
+    // Only what kept roads use.
+    const used = new Set([story, ...earlier.map((c) => c.story), ...chapters.map((c) => c.story)].flatMap((st) => st.entities.map((e) => e.assetId)));
+    const assets = Object.values(this.assets)
+      .flatMap((a) => (a && used.has(a.asset.id) ? [a.asset] : []))
+      .slice(0, 60);
+    const sealed = sessionOf(story.id);
+    const coop = this.state.coop;
+    const map = { journey, decisions, chapters, endings: paths, last: road + step, ...(sealed ? { sealed } : {}), ...(coop ? { coop } : {}) };
+    const setup = { aspect, length, ...(projectName ? { name: projectName } : {}), ...(totalChapters > 1 ? { earlier } : {}), map };
     await saveRecent({ id, savedAt: Date.now(), sample: Boolean(brief?.sample), story, scenes: main, endings, assets, audio, ...setup }, this.thumbnail(story, main[0]));
   }
 
@@ -1305,6 +1421,337 @@ export class StoryEngine {
     if (this.recordId) void updateRecent(this.recordId, { aspect });
   }
 
+  /* ---------- journey, twists and drawings ---------- */
+
+  /** Records what was chosen at the fork on stage. */
+  private decide(step: string, kind: ChoiceKind, label: string, rating: Rating) {
+    const { book, chapter, decisions, journey, coop, totalChapters } = this.state;
+    const code = codeOf(book.slice(0, chapter));
+    const q = this.story.question;
+    const entry: Decision = {
+      code,
+      step,
+      kind,
+      question: q.text,
+      label,
+      other: verdictOfStep(step) === "safe" ? q.unsafeLabel : q.safeLabel,
+      rating,
+      lang: this.story.language,
+      ...(coop ? { player: coop.players[turnOf(chapter, totalChapters)].name } : {}),
+    };
+    this.patch({
+      // A new choice here replaces whatever came after this point.
+      decisions: [...decisions.filter((d) => d.code.length < code.length), entry],
+      journey: { ...journey, forks: { ...journey.forks, [code]: forkOf(this.story) }, taken: { ...journey.taken, [code + step]: { label, kind } } },
+    });
+  }
+
+  private rememberFork() {
+    const { book, chapter, journey } = this.state;
+    const code = codeOf(book.slice(0, chapter));
+    this.shelf.set(code, { ...this.currentChapter(null), code });
+    if (!journey.forks[code]) this.patch({ journey: { ...journey, forks: { ...journey.forks, [code]: forkOf(this.story) } } });
+  }
+
+  private rememberEnding() {
+    const { book, chapter, journey, answer } = this.state;
+    const step = book[chapter]?.step ?? (answer && answer.verdict !== "unclear" ? answer.verdict[0] : null);
+    if (!step) return;
+    const path = codeOf(book.slice(0, chapter)) + step;
+    this.savedRoad = path;
+    if (!journey.finished.includes(path)) this.patch({ journey: { ...journey, finished: [...journey.finished, path] } });
+  }
+
+  private pastJourney(book: Chapter[]): Journey {
+    const journey: Journey = { ...NO_JOURNEY, forks: {}, taken: {}, finished: [] };
+    for (const c of book) {
+      journey.forks[c.code] = forkOf(c.story);
+      if (c.step && c.verdict) journey.taken[c.code + c.step] = { label: c.verdict === "safe" ? c.story.question.safeLabel : c.story.question.unsafeLabel, kind: "choice" };
+    }
+    return journey;
+  }
+
+  /** The listener's own words for a fork, when they did not use a button. */
+  private ownWords(code: string): string | undefined {
+    const d = this.state.decisions.find((x) => x.code === code);
+    return d && d.kind !== "choice" ? d.label : undefined;
+  }
+
+  private syncAmbience(speaking: boolean) {
+    const s = settings.get();
+    const { phase, paused } = this.state;
+    const on = s.sound && s.ambience && !paused && !this.hushed && !this.timeline.prelude && ["playing", "question", "answering", "judging", "ending", "done"].includes(phase);
+    this.ambience.set(this.player.shared(), this.timeline.mood ?? null, on);
+    this.ambience.duck(speaking);
+  }
+  hush(on: boolean) {
+    this.hushed = on;
+  }
+
+  /** A new twist can be written: a live story, or a saved one that was live. */
+  get canTwist(): boolean {
+    const { origin, brief, online, story } = this.state;
+    if (!story || !online) return false;
+    if (origin === "live") return !brief?.sample;
+    return origin === "replay" && Boolean(this.still?.grow);
+  }
+
+  private twistForm(action: string): FormData {
+    const { book, chapter, language } = this.state;
+    const form = new FormData();
+    form.set("action", action);
+    form.set("storyId", this.story.id);
+    form.set("language", String(language));
+    form.set("road", codeOf(book.slice(0, chapter)));
+    return form;
+  }
+
+  /** Empty when nothing usable was heard. Null when listening is not possible right now. */
+  async hearTwist(audio: Blob): Promise<string | null> {
+    const form = this.twistForm("hear");
+    form.set("audio", audio, audio.type.includes("mp4") ? "twist.m4a" : "twist.webm");
+    try {
+      const c = this.api("twist", form);
+      return (await call(c.path, c.body, HeardResponse, c.opts)).text;
+    } catch (e) {
+      if (!this.session.signal.aborted) this.explain(e);
+      return null;
+    }
+  }
+
+  /** Co-op recap in the next player's language. Empty when it cannot be translated. */
+  async bridge(text: string, from: Lang): Promise<string> {
+    if (!this.canTwist) return "";
+    const form = this.twistForm("bridge");
+    form.set("text", text);
+    form.set("from", from);
+    try {
+      return (await call("twist", form, HeardResponse, { signal: this.session.signal, timeoutMs: 8000 })).text;
+    } catch {
+      return "";
+    }
+  }
+
+  async guessDrawing(png: Blob): Promise<string> {
+    if (!this.canTwist) return "";
+    const form = this.twistForm("guess");
+    form.set("image", png, "doodle.png");
+    try {
+      return (await call("twist", form, HeardResponse, { signal: this.session.signal, timeoutMs: 8000 })).text;
+    } catch {
+      return "";
+    }
+  }
+
+  /** The listener's own twist, in words or as a drawing. */
+  async submitTwist(input: { text: string } | { sketch: Asset; name: string }): Promise<"ok" | "local" | "unsuitable" | "failed"> {
+    if (this.state.phase === "question") this.flow("LISTEN");
+    if (this.state.phase !== "answering") return "failed";
+    const sketch = "sketch" in input ? input : null;
+    if (!this.canTwist) {
+      if (!sketch) return "failed";
+      // Kept on this device and added to whatever happens after the choice.
+      this.pendingDoodle = { asset: sketch.sketch, name: sketch.name };
+      this.patch({ doodled: sketch.name || "drawing" });
+      return "local";
+    }
+    if (!this.flow("JUDGE", { answer: null, chosen: null })) return "failed";
+    const { signal } = this.session;
+    const t = this.player.now();
+    if (this.timeline.question) this.timeline = { ...this.timeline, question: { ...this.timeline.question, thinkingFrom: t } };
+    try {
+      const { book, chapter, coop, totalChapters } = this.state;
+      const road = codeOf(book.slice(0, chapter));
+      const last = chapter >= totalChapters - 1;
+      const form = this.twistForm("write");
+      if (!last && coop) form.set("language", coop.players[turnOf(chapter + 1, totalChapters)].lang);
+      if (sketch) form.set("drawing", sketch.name);
+      else form.set("text", (input as { text: string }).text);
+      this.patch({ writing: true });
+      const c = this.api("twist", form);
+      const res = await call(c.path, c.body, TwistResponse, { ...c.opts, timeoutMs: 90_000 });
+      if (signal.aborted) return "failed";
+      if (res.status === "unsuitable") {
+        this.patch({ writing: false });
+        this.stopThinking();
+        this.flow("JUDGE_FAILED", { chosen: null, answer: null });
+        return "unsuitable";
+      }
+      const code = road + res.step;
+      let scenes = res.scenes;
+      if (sketch) {
+        const asset = this.addSketch({ ...sketch.sketch, id: `doodle-${code}` });
+        scenes = scenes.map((s) => (s.slot === "question" ? s : placeDoodle(s, asset, asset.id)));
+      }
+      const merged: Story = { ...this.story, entities: uniqueById([...res.story.entities, ...this.story.entities]).slice(0, 18) };
+      this.learnScenes(scenes, res.last ? merged : res.story);
+      this.grew = true;
+      const label = sketch ? sketch.name || WORDS[this.story.language].thing : (input as { text: string }).text;
+      this.decide(res.step, sketch ? "drawing" : "twist", label, this.state.mode === "drill" ? res.rating : ratingOf(res.verdict));
+      this.patch({ answer: { verdict: res.verdict, heardEnglish: null } });
+      // Give newcomers a moment to be drawn, so they appear as the twist happens.
+      await within(this.fetchNewcomers(res.story), 9000, undefined);
+      if (signal.aborted) return "failed";
+      if (!res.last) {
+        const done = this.currentChapter(res.verdict, res.step);
+        const next: Chapter = { code, story: res.story, slotScene: Object.fromEntries(scenes.map((s) => [s.slot, s.id])), verdict: null };
+        this.shelf.set(done.code, done);
+        this.shelf.set(code, next);
+        await loadStageFont(next.story.language, next.story.title + next.story.question.text);
+        if (signal.aborted) return "failed";
+        this.stopThinking();
+        this.hearSlots(MAIN_SLOTS.length);
+        this.patch({ writing: false });
+        this.stageChapter([...book.slice(0, chapter), done, next], chapter + 1, "NEXT_ACT");
+        return "ok";
+      }
+      const pair: [string, string] = [scenes[0].id, scenes[1].id];
+      this.patch({ story: merged });
+      await this.voice(
+        scenes.flatMap((s) => s.lines),
+        signal,
+      );
+      if (signal.aborted) return "failed";
+      this.endings[code] = pair;
+      this.stopThinking();
+      this.patch({
+        writing: false,
+        slotScene: { ...this.state.slotScene, "ending-1": pair[0], "ending-2": pair[1] },
+        slots: { ...this.state.slots, question: "played", "ending-1": "ready", "ending-2": "ready" },
+      });
+      this.keepChapter(res.verdict, res.step);
+      this.flow("RESOLVE", { path: null });
+      this.enter("ending-1");
+      return "ok";
+    } catch (e) {
+      if (signal.aborted) return "failed";
+      this.stopThinking();
+      this.patch({ writing: false });
+      if (e instanceof ApiError && e.kind === "quota") this.showcaseMode();
+      else {
+        this.flow("JUDGE_FAILED", { chosen: null, answer: null });
+        this.explain(e);
+      }
+      return "failed";
+    }
+  }
+
+  private addSketch(asset: Asset): Asset {
+    this.assets = { ...this.assets, [asset.id]: prepareAsset(asset) };
+    this.patch({
+      assetOrder: [...this.state.assetOrder.filter((a) => a !== asset.id), asset.id],
+      assetStatus: { ...this.state.assetStatus, [asset.id]: "ready" },
+      assetTick: this.state.assetTick + 1,
+    });
+    return asset;
+  }
+
+  /** Adds a waiting sketch to scenes on this device. The originals stay untouched. */
+  private dressLocally(ids: string[], story: Story): { story: Story; ids: string[] } {
+    const waiting = this.pendingDoodle;
+    if (!waiting) return { story, ids };
+    this.pendingDoodle = null;
+    const asset = this.addSketch({ ...waiting.asset, id: `doodle-l${this.localDoodles.size + 1}` });
+    const out = withDoodle(story, ids.map((id) => this.state.scenes[id]), asset, waiting.name);
+    out.scenes.forEach((s, i) => this.localDoodles.set(s.id, { baseId: ids[i], asset, name: waiting.name, say: i === 0 }));
+    this.learnScenes(out.scenes, out.story);
+    this.patch({ doodled: null });
+    return { story: out.story, ids: out.scenes.map((s) => s.id) };
+  }
+
+  private async joinEndings(pair: [string, string], signal: AbortSignal): Promise<[string, string]> {
+    if (!this.pendingDoodle) return pair;
+    const out = this.dressLocally(pair, this.story);
+    this.patch({ story: out.story });
+    await this.voice(
+      out.ids.flatMap((id) => this.state.scenes[id].lines),
+      signal,
+    );
+    return [out.ids[0], out.ids[1]];
+  }
+
+  private joinPending(next: Chapter) {
+    const first = next.slotScene["scene-1"];
+    if (!this.pendingDoodle || !first) return;
+    const out = this.dressLocally([first], next.story);
+    next.story = out.story;
+    next.slotScene = { ...next.slotScene, "scene-1": out.ids[0] };
+  }
+
+  /** A translated cast list from a finished story does not know this device's drawings. */
+  private withDrawings(story: Story): Story {
+    const mine = [...this.localDoodles.values()].map((d) => doodleEntity(story, d.asset.id, d.name));
+    return mine.length ? { ...story, entities: uniqueById([...mine, ...story.entities]).slice(0, 18) } : story;
+  }
+
+  /** After a language switch: put drawings back where they were. */
+  private redress(scenes: Record<string, Scene>, story: Story): Record<string, Scene> {
+    for (const [id, d] of this.localDoodles) {
+      const base = scenes[d.baseId];
+      if (base) scenes[id] = { ...withDoodle(story, [base], d.asset, d.name, d.say).scenes[0], id };
+    }
+    for (const [id, scene] of Object.entries(scenes)) {
+      for (const p of scene.place) {
+        const asset = p.ref.startsWith("doodle-") ? this.assets[p.ref]?.asset : undefined;
+        if (asset && !this.localDoodles.has(id) && scene.slot !== "question") scenes[id] = placeDoodle(scenes[id], asset, p.ref);
+      }
+    }
+    return scenes;
+  }
+
+  /** From the story map: go back to a fork and choose again, or watch from there. */
+  replayFrom(code: string, choose: boolean) {
+    if (!this.canReplay || this.state.translating || this.state.phase === "judging") return;
+    const book: Chapter[] = [];
+    for (let i = 0; i <= code.length; i++) {
+      const held = this.shelf.get(code.slice(0, i));
+      if (!held) return;
+      const step = i < code.length ? code[i] : undefined;
+      book.push({ ...held, step, verdict: step ? verdictOfStep(step) : null });
+    }
+    this.pendingDoodle = null;
+    this.patch({ decisions: this.state.decisions.filter((d) => d.code.length < code.length), doodled: null });
+    this.chooseAt = choose;
+    this.stageChapter(book, code.length, "TO_SCENE");
+    if (choose && this.chooseAt && this.state.slots.question === "ready") {
+      this.chooseAt = false;
+      this.jump("question");
+    }
+  }
+
+  retryDrill() {
+    this.patch({ decisions: [] });
+    this.watchAgain();
+  }
+
+  /** The whole road in story order. Null until there is an ending to show. */
+  comic(): ComicData | null {
+    const { story, scenes, slotScene, book, chapter, totalChapters, mode, coop, origin } = this.state;
+    if (!story) return null;
+    const build = (road: Chapter[], endIds: (string | undefined)[]): ComicData | null => {
+      const ends = endIds.map((id) => scenes[id ?? ""]).filter(Boolean);
+      if (ends.length < 2 || road.length < totalChapters) return null;
+      const chapters: ComicData["chapters"] = road.map((c, i) => ({
+        story: c.story,
+        scenes: MAIN_SLOTS.map((s) => scenes[c.slotScene[s] ?? ""]).filter(Boolean),
+        turn: this.state.decisions.find((d) => d.code === codeOf(road.slice(0, i))),
+      }));
+      chapters[chapters.length - 1].scenes.push(...ends);
+      return { title: titleOf(this.state) ?? story.title, mode, coop, chapters, assets: this.assets };
+    };
+    const onStage = [...(totalChapters > 1 ? book.slice(0, chapter) : []), { ...this.currentChapter(null), story }];
+    const now = build(onStage, ENDING_SLOTS.map((s) => slotScene[s]));
+    if (now || origin !== "replay" || this.savedRoad.length !== totalChapters) return now;
+    // A saved story that has not been replayed yet still has the road it took.
+    const saved: Chapter[] = [];
+    for (let i = 0; i < totalChapters; i++) {
+      const held = this.shelf.get(this.savedRoad.slice(0, i));
+      if (!held) return null;
+      saved.push({ ...held, step: this.savedRoad[i] });
+    }
+    return build(saved, this.endings[this.savedRoad] ?? []);
+  }
+
   /* ---------- transcript ---------- */
 
   private hear(keys: string[]) {
@@ -1367,14 +1814,14 @@ export class StoryEngine {
     const parts: ExportSnapshot["parts"] =
       totalChapters > 1
         ? [
-            ...book.slice(0, chapter).flatMap((c, i) => MAIN_SLOTS.map((slot) => ({ slot, scene: scenes[c.slotScene[slot] as string], chapter: i, question: c.story.question, verdict: c.verdict as Verdict }))),
-            ...last.map((p) => ({ ...p, chapter, question: story.question, verdict: answer.verdict as Verdict })),
+            ...book.slice(0, chapter).flatMap((c, i) => MAIN_SLOTS.map((slot) => ({ slot, scene: scenes[c.slotScene[slot] as string], chapter: i, question: c.story.question, verdict: c.verdict as Verdict, label: this.ownWords(c.code) }))),
+            ...last.map((p) => ({ ...p, chapter, question: story.question, verdict: answer.verdict as Verdict, label: this.ownWords(codeOf(book.slice(0, chapter))) })),
           ]
-        : last;
+        : last.map((p) => ({ ...p, label: this.ownWords("") }));
     const clips: Record<string, Clip> = {};
-    for (const { scene } of parts) {
+    for (const { scene, chapter: at = chapter } of parts as { scene: Scene; chapter?: number }[]) {
       for (const line of scene.lines) {
-        const clip = this.clips.get(this.clipKey(line.id, language));
+        const clip = this.clips.get(this.clipKey(line.id, language)) ?? this.clips.get(this.clipKey(line.id, book[at]?.story.language ?? language));
         if (clip) clips[line.id] = clip;
       }
     }
@@ -1406,15 +1853,18 @@ export class StoryEngine {
         while (this.pendingScenes > 0 && !this.state.error) await delay(200, signal);
         if (signal.aborted) return;
         if (this.state.error) return this.patch({ translating: null });
-        const wanted = Object.keys(this.state.scenes);
+        // Scenes this device dressed with a drawing are rebuilt from their originals.
+        const wanted = Object.keys(this.state.scenes).filter((id) => !this.localDoodles.has(id));
+        if (this.state.coop) this.versions.clear();
         let next = this.versions.get(lang);
-        const codes = this.state.totalChapters > 1 ? this.state.book.map((c) => c.code) : [];
+        const onStage = this.state.totalChapters > 1 ? this.state.book.map((c) => c.code) : [];
+        const codes = this.state.totalChapters > 1 ? [...new Set([...onStage, ...this.shelf.keys()])] : [];
         if (!next || wanted.some((id) => !next?.scenes[id]) || (next.chapters?.length ?? 0) < codes.length) {
           if (this.still) {
             if (!this.still.translate) throw new ApiError("unavailable", "translate");
             next = this.still.translate(lang);
           } else {
-            const chaptered = codes.length ? { chapter: codes[this.state.chapter], chapters: codes } : {};
+            const chaptered = codes.length ? { chapter: onStage[this.state.chapter], chapters: codes } : {};
             const c = this.api("translate", { storyId: this.story.id, language: lang, sceneIds: wanted, ...chaptered });
             const res = await call(c.path, c.body, TranslateResponse, c.opts);
             const scenes = Object.fromEntries(res.scenes.map((s) => [s.id, s]));
@@ -1423,6 +1873,7 @@ export class StoryEngine {
             const cast = { ...res.story, entities: everyone.filter((e, i) => everyone.findIndex((o) => o.id === e.id) === i) };
             const bad = [...checkStoryRefs(res.story), ...res.scenes.flatMap((s) => checkSceneRefs(cast, s))];
             if (bad.length || wanted.some((id) => !scenes[id])) throw new ApiError("bad-response", "translate", bad[0]);
+            // Aligned with the road on stage first, then every other explored chapter.
             next = { story: res.story, scenes, chapters: res.chapters };
           }
         }
@@ -1436,15 +1887,20 @@ export class StoryEngine {
         ]);
         if (signal.aborted) return;
         // A scene that arrived while we were translating must be translated too.
-        if (this.pendingScenes > 0 || Object.keys(this.state.scenes).some((id) => !wanted.includes(id))) continue;
+        if (this.pendingScenes > 0 || Object.keys(this.state.scenes).some((id) => !wanted.includes(id) && !this.localDoodles.has(id))) continue;
         this.versions.set(lang, v);
         clearLayoutCache();
+        for (const c of v.chapters ?? []) {
+          const code = codes.find((x) => c.question.reaskId === (x ? `p${x}-re` : "re"));
+          const held = code === undefined ? undefined : this.shelf.get(code);
+          if (held) this.shelf.set(held.code, { ...held, story: c });
+        }
         this.patch({
           translating: null,
           language: lang,
-          story: (this.state.totalChapters > 1 && v.chapters?.[this.state.chapter]) || v.story,
+          story: this.withDrawings((this.state.totalChapters > 1 && v.chapters?.[this.state.chapter]) || v.story),
           book: this.state.book.map((c, i) => ({ ...c, story: v.chapters?.[i] ?? c.story })),
-          scenes: Object.fromEntries(wanted.map((id) => [id, v.scenes[id]])),
+          scenes: this.redress(Object.fromEntries(wanted.map((id) => [id, v.scenes[id]])), v.story),
           brief: this.state.brief ? { ...this.state.brief, title: v.story.title, brief: v.story.brief } : null,
         });
         break;
@@ -1548,33 +2004,60 @@ export class StoryEngine {
     const rec: RecentRecord | null = await loadRecent(id);
     if (this.home !== path) return true; // the visitor has already moved on
     if (!rec) return false;
+    // A story made live may still grow new branches from its map.
+    const grow = !rec.sample && !isFixtureId(rec.story.id);
+    if (rec.map?.sealed) restoreSession(rec.story.id, rec.map.sealed);
     const still: StillSource = {
       endings: (v) => rec.endings[v] ?? [],
-      audio: (lineId) => Promise.resolve(rec.audio[lineId] ?? null),
+      audio: (lineId) => {
+        const held = rec.audio[lineId];
+        if (held || !grow) return Promise.resolve(held ?? null);
+        const all = [...(rec.map?.chapters.flatMap((c) => c.scenes) ?? []), ...rec.scenes, ...Object.values(rec.map?.endings ?? {}).flat()];
+        const line = all.flatMap((s) => s.lines).find((l) => l.id === lineId);
+        return line ? this.requestVoice(line, rec.story, this.state.language ?? rec.story.language, true).catch(() => null) : Promise.resolve(null);
+      },
       translate: null,
+      grow,
     };
     const assets: AssetMap = Object.fromEntries(rec.assets.map((a) => [a.id, prepareAsset(a)]));
     const earlier = rec.earlier ?? [];
     const slotsOf = (scenes: Scene[]) => Object.fromEntries(scenes.map((s) => [s.slot, s.id]));
-    const chapters = earlier.length
-      ? {
-          totalChapters: earlier.length + 1,
-          book: [
-            ...earlier.map((c) => ({ code: c.code, story: c.story, slotScene: slotsOf(c.scenes), verdict: c.verdict })),
-            { code: earlier.map((c) => c.verdict[0]).join(""), story: rec.story, slotScene: slotsOf(rec.scenes), verdict: null },
-          ],
-        }
-      : {};
+    const lastCode = rec.map ? rec.map.last.slice(0, earlier.length) : earlier.map((c) => c.verdict[0]).join("");
+    const book: Chapter[] = [
+      ...earlier.map((c, i) => ({ code: c.code, story: c.story, slotScene: slotsOf(c.scenes), verdict: c.verdict, step: lastCode[i] })),
+      { code: lastCode, story: rec.story, slotScene: slotsOf(rec.scenes), verdict: null },
+    ];
+    const chapters = earlier.length ? { totalChapters: earlier.length + 1, book } : {};
     await this.playStill(still, {
       path,
       origin: "replay",
       story: earlier[0]?.story ?? rec.story,
       main: earlier[0]?.scenes ?? rec.scenes,
-      extra: earlier.length ? [...earlier.slice(1).flatMap((c) => c.scenes), ...rec.scenes] : [],
+      extra: [...(earlier.length ? [...earlier.slice(1).flatMap((c) => c.scenes), ...rec.scenes] : []), ...(rec.map?.chapters.flatMap((c) => c.scenes) ?? []), ...Object.values(rec.map?.endings ?? {}).flat()],
       assets,
       sample: rec.sample,
-      project: { aspect: rec.aspect ?? "9:16", length: rec.length ?? "short", projectName: rec.name ?? null, ...chapters },
+      project: {
+        aspect: rec.aspect ?? "9:16",
+        length: rec.length ?? "short",
+        projectName: rec.name ?? null,
+        journey: rec.map?.journey ?? this.pastJourney(book),
+        decisions: rec.map?.decisions ?? [],
+        coop: rec.map?.coop ?? null,
+        ...chapters,
+      },
     });
+    // playStill starts afresh, so the explored roads are filled in after it.
+    if (this.home !== path) return true;
+    this.savedAudio = rec.audio;
+    for (const c of book) this.shelf.set(c.code, c);
+    for (const c of rec.map?.chapters ?? []) this.shelf.set(c.code, { code: c.code, story: c.story, slotScene: slotsOf(c.scenes), verdict: null });
+    for (const [p, pair] of Object.entries(rec.map?.endings ?? {})) this.endings[p] = [pair[0].id, pair[1].id];
+    this.savedRoad = rec.map?.last ?? `${lastCode}${rec.endings.safe ? "s" : "u"}`;
+    for (const v of ["safe", "unsafe"] as const) {
+      const pair = rec.endings[v];
+      if (pair && !rec.map) this.endings[`${lastCode}${v[0]}`] = [pair[0].id, pair[1].id];
+      if (pair && !rec.map) this.patch({ scenes: { ...this.state.scenes, [pair[0].id]: pair[0], [pair[1].id]: pair[1] } });
+    }
     return true;
   }
 

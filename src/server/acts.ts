@@ -6,6 +6,7 @@
  */
 import type { Scene, Story, Verdict } from "@/lib/contracts";
 import { Invalid } from "./route";
+import { CODE_PATTERN, isTwistStep, verdictOfStep } from "@/lib/story/branch";
 import type { Act, EndingsData, PlannedEntity, Session } from "./story";
 
 type Bag = Record<string, unknown>;
@@ -31,7 +32,7 @@ export function allEntities(session: Session): PlannedEntity[] {
 
 export function viewOf(session: Session, code: string): Session {
   if (!code) return session;
-  if (!/^[su]{1,4}$/.test(code)) throw new Invalid("chapter");
+  if (!CODE_PATTERN.test(code)) throw new Invalid("chapter");
   const spine = session.spine!;
   const act = actOf(session, code);
   const cast = [...spine.entities, ...Array.from({ length: code.length }, (_, i) => actOf(session, code.slice(0, i + 1)).entities).flat()];
@@ -61,18 +62,21 @@ export function storyInChapter(code: string, story: Story): Story {
   return p ? { ...story, question: { ...story.question, lineId: `${p}q`, reaskId: `${p}re` } } : story;
 }
 
-/** The story as played along `trail`, for the writer of what comes next. */
-export function historyOf(session: Session, trail: Verdict[]): string {
+/** The story as played along a road of steps, for the writer of what comes next. */
+export function historyOf(session: Session, trail: Verdict[] | string): string {
   const spine = session.spine!;
-  const chapters = trail.map((verdict, i) => {
-    const view = viewOf(session, codeOf(trail.slice(0, i)));
+  const road = typeof trail === "string" ? trail : codeOf(trail);
+  const chapters = [...road].map((step, i) => {
+    const verdict = verdictOfStep(step);
+    const view = viewOf(session, road.slice(0, i));
     const scenes = [view.spine!.scene1, ...(view.middle ?? [])];
     const q = view.spine!.question;
     const said = scenes.flatMap((s) => s.lines.map((l) => `${l.speakerId}: ${l.text}`)).join("\n");
-    const chosen = verdict === "safe" ? q.safeLabel : q.unsafeLabel;
-    const after = view.spine!.endingsEn[verdict];
+    const twist = (session as unknown as Bag)[`tw:${road.slice(0, i + 1)}`];
+    const chosen = isTwistStep(step) && typeof twist === "string" ? `their own twist: "${twist}"` : verdict === "safe" ? q.safeLabel : q.unsafeLabel;
+    const after = isTwistStep(step) ? "the story followed their twist" : view.spine!.endingsEn[verdict];
     return `CHAPTER ${i + 1}\n${said}\nQuestion: ${q.questionEn}\nThe listener chose (${verdict === "safe" ? "careful" : "daring"}): ${chosen}\nSo now: ${after}`;
   });
-  const cast = viewOf(session, codeOf(trail.slice(0, -1))).spine!.entities.map((e) => ({ id: e.id, name: e.nameEn, kind: e.kind }));
+  const cast = viewOf(session, road.slice(0, -1)).spine!.entities.map((e) => ({ id: e.id, name: e.nameEn, kind: e.kind }));
   return [`The idea, in the speaker's own words:\n${session.idea}`, `Cast so far: ${JSON.stringify(cast)}`, `Title: ${spine.title}`, ...chapters].join("\n\n");
 }

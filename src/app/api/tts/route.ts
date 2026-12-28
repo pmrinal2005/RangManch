@@ -8,7 +8,7 @@ import { Invalid, jsonBody, route } from "@/server/route";
 import { keyFrom, speak, TTS_MODEL } from "@/server/sarvam";
 import { cacheGet, cachePut, getSession, hashOf, reserveCredits } from "@/server/store";
 import type { Session } from "@/server/story";
-import { voiceFor, VOICES } from "@/server/voices";
+import { castVoice, VOICES } from "@/server/voices";
 
 export const maxDuration = 30;
 const Body = z.object({ storyId: z.string().max(60), language: LangSchema, lineId: z.string().regex(/^[a-z0-9-]{1,40}$/i), text: z.string().min(1).max(240), speaker: z.string().max(60) });
@@ -54,12 +54,12 @@ export function POST(req: Request) {
     const { storyId, language, lineId, text, speaker } = await jsonBody(r, Body);
     const session = await getSession<Session>(storyId);
     if (!session?.spine) throw new Invalid("storyId");
-    const voice = voiceFor(language, speaker, allEntities(session));
-    const hash = hashOf(TTS_MODEL, "tts1", { language, voice, codec: "mp3" }, text);
+    const { speaker: voice, pace, pitch } = castVoice(language, speaker, allEntities(session));
+    const hash = hashOf(TTS_MODEL, "tts2", { language, voice, pace, pitch, codec: "mp3" }, text);
     let audioBase64 = await cacheGet<string>(hash);
     if (!audioBase64) {
       await reserveCredits(key.own, (text.length * 2) / 1000);
-      audioBase64 = await speak(key, text, language, voice);
+      audioBase64 = await speak(key, text, language, voice, { pace, pitch });
       await cachePut(hash, "tts", audioBase64);
     }
     return Response.json({ lineId, mime: "audio/mpeg", audioBase64 });

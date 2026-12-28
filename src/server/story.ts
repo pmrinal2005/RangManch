@@ -19,10 +19,12 @@ import { ASPECTS, isWide, LENGTH_PLAN, MAX_CAST, type AspectId, type Length } fr
 import { ACTIONS, compilePlacements, RELATIONS, type Body } from "@/lib/story/compile";
 import { cleanConfusables } from "./clef";
 import { rigFor } from "./people";
+import { PERSONAS } from "./voices";
+import { MOODS } from "@/lib/story/mood";
 import { chatJson, decide, STORY_MODEL, translate, type Key } from "./sarvam";
 import { cacheGet, cachePut, hashOf, patchSession, QuotaExhausted, reserveCredits } from "./store";
 
-const PROMPT_VERSION = "story-v6";
+const PROMPT_VERSION = "story-v7";
 
 export const LANG_NAMES: Record<Lang, string> = {
   hi: "Hindi (Devanagari script)",
@@ -50,7 +52,7 @@ export const STAGE_HEIGHT = { small: 76, medium: 138, large: 215 } as const;
 /* ---------- model-facing schemas ---------- */
 
 const text = z.string();
-const Sem = z.object({
+export const Sem = z.object({
   // A stray word in a staging field must not cost the whole scene.
   backdrop: BackdropSchema.catch("stage"),
   actors: z.array(z.object({ id: text, action: z.enum(ACTIONS).catch("idle"), mood: EmotionSchema.catch("neutral") })),
@@ -58,10 +60,12 @@ const Sem = z.object({
   focus: text.catch("wide"),
   lines: z.array(z.object({ speakerId: text, text: text })),
   sourcePath: text.catch(""),
+  /** The emotional beat, for light and ambient sound. */
+  mood: z.enum(MOODS).optional().catch(undefined),
 });
 export type Semantic = z.infer<typeof Sem>;
 
-const EntityPlan = z.object({
+export const EntityPlan = z.object({
   id: text,
   kind: z.enum(["human", "creature", "object"]),
   hero: z.boolean(),
@@ -70,6 +74,8 @@ const EntityPlan = z.object({
   age: z.enum(["adult", "child"]).catch("adult"),
   nameEn: text,
   nameLocal: text,
+  /** How this character speaks, for its voice. */
+  persona: z.enum(PERSONAS).optional().catch(undefined),
   descriptionEn: text,
   confusablesEn: z.array(text),
 });
@@ -118,7 +124,7 @@ export interface Session {
 }
 
 /** Tells the writer what shape it is composing for. Empty for the original 9:16 stage. */
-function staging(session: Session): string {
+export function staging(session: Session): string {
   const id = session.aspect ?? "9:16";
   if (id === "9:16") return "";
   return `\n- CANVAS: the picture is ${ASPECTS[id].phrase}. ${
@@ -139,7 +145,7 @@ function strictSchema(schema: z.ZodType): Record<string, unknown> {
 }
 
 /** Cache, reserve, call, validate. One retry with a smaller request, then give up. */
-async function generate<T>(key: Key, name: string, schema: z.ZodType<T>, system: string, user: string, check: (v: T) => string | null, maxTokens = 2800): Promise<T> {
+export async function generate<T>(key: Key, name: string, schema: z.ZodType<T>, system: string, user: string, check: (v: T) => string | null, maxTokens = 2800): Promise<T> {
   const hash = hashOf(STORY_MODEL, PROMPT_VERSION, { name }, [system, user]);
   const hit = await cacheGet<T>(hash);
   if (hit) return hit;
@@ -178,10 +184,10 @@ const SCRIPTS: Record<Lang, RegExp> = {
   ta: /[\u0b80-\u0bff]/, te: /[\u0c00-\u0c7f]/, kn: /[\u0c80-\u0cff]/, ml: /[\u0d00-\u0d7f]/, en: /[a-z]/i,
 };
 /** Seen live: a Tamil story whose question and both buttons came back in English. */
-const wrongLanguage = (lang: Lang, strings: string[]) =>
+export const wrongLanguage = (lang: Lang, strings: string[]) =>
   strings.some((t) => !SCRIPTS[lang].test(t)) ? `everything people read or hear must be written in ${LANG_NAMES[lang]}` : null;
 
-function checkScene(s: Semantic, ids: Set<string>, lang: Lang): string | null {
+export function checkScene(s: Semantic, ids: Set<string>, lang: Lang): string | null {
   for (const a of s.actors) if (!ids.has(a.id)) return `unknown actor ${a.id}`;
   for (const l of s.lines) if (l.speakerId !== "narrator" && !ids.has(l.speakerId)) return `unknown speaker ${l.speakerId}`;
   if (!s.lines.length || s.lines.length > 3) return "each scene needs 1 to 3 lines";
@@ -189,7 +195,7 @@ function checkScene(s: Semantic, ids: Set<string>, lang: Lang): string | null {
   return wrongLanguage(lang, s.lines.map((l) => l.text));
 }
 
-const base = (lang: Lang) => `You write very short storybook scenes for an animated stage. Audience: children, families and frontline workers. Warm, concrete, never frightening or graphic.
+export const base = (lang: Lang) => `You write very short storybook scenes for an animated stage. Audience: children, families and frontline workers. Warm, concrete, never frightening or graphic.
 
 LANGUAGE: every field without "En" in its name that people read or hear (title, brief, nameLocal, text, reask, safeLabel, unsafeLabel) is written directly in ${LANG_NAMES[lang]}. Fields ending in En are English.
 
@@ -199,10 +205,12 @@ SCENES
 - focus: one entity id, or "wide".
 - backdrop: one of stage, bazaar, slope, fair, rain, home, rooftop, workshop.
 - lines: 1 or 2 per scene, at most 90 characters each. speakerId is an entity id or "narrator".
+- mood: the scene's beat, one of warm, curious, tense, rainy, market, calm, alert.
+- entities also take persona, how they speak: playful, calm, booming, urgent, gentle or wise.
 - sourcePath: "" unless a rules list is given, then the id of the rule the scene shows.`;
 
 /** Matches only when the whole name ends in a word for a person ("school child", not "police dog"). */
-const PERSON =
+export const PERSON =
   /(^|\s)(child|kid|boy|girl|man|woman|mother|father|parent|grandmother|grandfather|teacher|student|nurse|doctor|farmer|worker|vendor|shopkeeper|driver|neighbou?r|villager|mechanic|supervisor|trainee|engineer|officer)$/i;
 
 /**
@@ -320,13 +328,13 @@ SAFETY DRILL: use ONLY the facts in the rules below. Do not invent hazards, inju
 }
 
 /** The rules exactly as read from the page. Every drill call gets them: a scene cannot follow facts it was not shown. */
-function rulesBlock(session: Session): string {
+export function rulesBlock(session: Session): string {
   const rules = session.extraction?.rules ?? [];
   if (!rules.length) return "";
   return `Rules from the page (verbatim):\n${rules.map((r) => `${r.id}: ${r.text}${session.consequences?.[r.id] ? ` [stated consequence: ${session.consequences[r.id]}]` : " [no consequence stated]"}`).join("\n")}`;
 }
 
-const askedRule = (session: Session, sourcePath: string) => {
+export const askedRule = (session: Session, sourcePath: string) => {
   const rules = session.extraction?.rules ?? [];
   return rules.find((r) => r.id === sourcePath) ?? rules.find((r) => session.consequences?.[r.id]) ?? rules[0];
 };
@@ -343,7 +351,7 @@ function groundSources(scenes: Semantic[], session: Session, from: number): void
 const DRILL_TASK = " This is a safety drill: use ONLY the facts in the rules. Do not invent hazards, injuries, numbers or procedures. Unless a rule states that consequence, nobody slips, falls, burns or gets hurt: in the unsafe ending someone simply stops them and they check the rule together. Each scene names the rule it shows in sourcePath.";
 
 /** Scenes written after the plan may not add to the cast: strangers leave, their lines go to the narrator. */
-function onlyCast(s: Semantic, ids: Set<string>): void {
+export function onlyCast(s: Semantic, ids: Set<string>): void {
   s.actors = s.actors.filter((a) => ids.has(a.id));
   for (const l of s.lines) if (!ids.has(l.speakerId)) l.speakerId = "narrator";
 }
@@ -665,6 +673,7 @@ export function toScene(session: Session, sceneId: string, t: Record<string, str
     }),
     sourcePath: rule?.id,
     noConsequence,
+    mood: s.mood,
   });
 }
 

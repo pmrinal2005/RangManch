@@ -61,10 +61,15 @@ function chapterSections(state: AppState, story: Story, slotScene: AppState["slo
     asked.push({ key: heardKey(qScene.id, q.lineId), slot: "question", lineId: qScene.lines[0].id, speaker: name(q.asker), text: q.text, chapter });
     if (heard[heardKey(qScene.id, q.reaskId)]) asked.push({ key: heardKey(qScene.id, q.reaskId), slot: "question", lineId: q.reaskId, speaker: name(q.asker), text: q.reask, chapter });
   }
+  // A spoken, typed or drawn twist is quoted in the listener's own words.
+  const road = state.book.slice(0, chapter).map((c) => c.step ?? c.verdict?.[0] ?? "").join("");
+  const own = state.decisions.find((d) => d.code === road && d.kind !== "choice");
   const picked: TranscriptRow[] =
-    asked.length && choice
-      ? [{ key: `choice:${chapter}:${choice}`, slot: "ending-1", lineId: "choice", speaker: null, text: choice === "safe" ? q.safeLabel : q.unsafeLabel, chapter }]
-      : [];
+    asked.length && own
+      ? [{ key: `choice:${chapter}:${own.step}`, slot: "ending-1", lineId: "choice", speaker: null, text: own.label, chapter }]
+      : asked.length && choice
+        ? [{ key: `choice:${chapter}:${choice}`, slot: "ending-1", lineId: "choice", speaker: null, text: choice === "safe" ? q.safeLabel : q.unsafeLabel, chapter }]
+        : [];
 
   const sections: TranscriptSection[] = [
     { id: "scene-1", title: S.slots["scene-1"], rows: rowsOf("scene-1") },

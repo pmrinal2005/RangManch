@@ -18,7 +18,7 @@ export interface ExportSnapshot {
   title: string;
   brief: string;
   /** Longer stories add which chapter a part is in, and that chapter's question and choice. */
-  parts: { slot: Slot; scene: Scene; chapter?: number; question?: Story["question"]; verdict?: Verdict }[];
+  parts: { slot: Slot; scene: Scene; chapter?: number; question?: Story["question"]; verdict?: Verdict; label?: string }[];
   /** Voices by line id, in the exported language. */
   clips: Record<string, Clip>;
   assets: AssetMap;
@@ -142,14 +142,14 @@ export function buildDoc(snap: ExportSnapshot): ExportDoc {
     at += timeline.durationMs;
   };
 
-  for (const { slot, scene, chapter, question, verdict = snap.verdict } of snap.parts) {
+  for (const { slot, scene, chapter, question, verdict = snap.verdict, label: own } of snap.parts) {
     if (slot !== "question") {
       add(slot, scene, verdict, chapter);
       continue;
     }
     // The question as the bubble showed it, then the direction that was chosen.
     const q = question ?? story.question;
-    const label = labelOf(q, verdict);
+    const label = own ?? labelOf(q, verdict);
     choices.push({ verdict, label });
     add("question", { ...scene, lines: scene.lines.slice(0, 1).map((l) => ({ ...l, text: q.text })) }, verdict, chapter);
     parts.push({

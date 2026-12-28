@@ -183,9 +183,9 @@ export async function decide(
 const BCP: Record<string, string> = { or: "od-IN" };
 export const bcp47 = (lang: string) => BCP[lang] ?? `${lang}-IN`;
 
-export async function speak(key: Key, text: string, lang: string, speaker: string): Promise<string> {
+export async function speak(key: Key, text: string, lang: string, speaker: string, style: { pace?: number; pitch?: number } = {}): Promise<string> {
   const res = (await sfetch(key, "/text-to-speech", {
-    json: { text, language_code: bcp47(lang), model: TTS_MODEL, speaker, output_audio_codec: "mp3", speech_sample_rate: 24000 },
+    json: { text, language_code: bcp47(lang), model: TTS_MODEL, speaker, output_audio_codec: "mp3", speech_sample_rate: 24000, ...style },
     timeoutMs: 20_000,
   })) as { audios?: string[] };
   if (!res.audios?.[0]) throw new SarvamError(502, "no audio");
@@ -233,6 +233,25 @@ export async function transcribeToEnglish(key: Key, audio: Blob, keyterms: strin
       f.set("file", file, name);
       f.set("model", "saaras:v4");
       f.set("mode", "translate");
+      if (terms.length) f.set("keyterms", JSON.stringify(terms));
+      return f;
+    },
+    timeoutMs: 20_000,
+  })) as { transcript?: string };
+  return (res.transcript ?? "").trim();
+}
+
+/** The words as spoken, in the speaker's own language and script (mixed phrasing is kept). */
+export async function transcribe(key: Key, audio: Blob, lang: string, keyterms: string[] = []): Promise<string> {
+  const { file, name } = await cleanAudio(audio);
+  const terms = cleanKeyterms(keyterms);
+  const res = (await sfetch(key, "/speech-to-text", {
+    form: () => {
+      const f = new FormData();
+      f.set("file", file, name);
+      f.set("model", "saaras:v4");
+      f.set("mode", "transcribe");
+      f.set("language_code", bcp47(lang));
       if (terms.length) f.set("keyterms", JSON.stringify(terms));
       return f;
     },

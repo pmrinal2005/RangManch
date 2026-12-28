@@ -56,7 +56,7 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export async function sfetch(
   key: Key,
   path: string,
-  init: { method?: string; json?: unknown; form?: () => FormData; timeoutMs?: number; smaller?: () => unknown } = {},
+  init: { method?: string; json?: unknown; form?: () => FormData; timeoutMs?: number; smaller?: () => unknown; once?: boolean } = {},
 ): Promise<unknown> {
   let json = init.json;
   for (let attempt = 0; ; attempt++) {
@@ -78,23 +78,25 @@ export async function sfetch(
     });
     if (!res) {
       // One dropped connection or a slow cold start must not end a story.
-      if (attempt < 1) {
+      // `once` is for calls that create something billable: a blind resend could make two.
+      if (attempt < 1 && !init.once) {
         await pause(600);
         if (init.smaller) json = init.smaller();
         continue;
       }
       throw new SarvamError(504, "network or timeout");
     }
-    if (res.ok) return res.json();
+    if (res.ok) return res.status === 204 ? null : res.json();
 
-    const body = (await res.json().catch(() => ({}))) as { error?: { message?: string; code?: string; param?: string } };
-    const detail = [body.error?.code, body.error?.param, body.error?.message].filter(Boolean).join(" | ").slice(0, 300);
+    const body = (await res.json().catch(() => ({}))) as { error?: { message?: string; code?: string; param?: string; failure_reasons?: string[] }; code?: string; message?: string };
+    // Content Studio dubbing puts code and message at the top level.
+    const detail = [body.error?.code ?? body.code, body.error?.param, body.error?.failure_reasons?.join("; ") ?? body.error?.message ?? body.message].filter(Boolean).join(" | ").slice(0, 300);
     const retryAfter = Number(res.headers.get("retry-after")) || 0;
     if (res.status === 429 && attempt < 2 && retryAfter <= 8) {
       await pause(Math.max(retryAfter, 2 ** attempt) * 1000);
       continue;
     }
-    if (res.status === 503 && attempt < 1) {
+    if (res.status === 503 && attempt < 1 && !init.once) {
       if (init.smaller) json = init.smaller();
       await pause(800);
       continue;

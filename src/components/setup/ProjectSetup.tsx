@@ -1,16 +1,43 @@
 "use client";
-import { Play } from "lucide-react";
+import { AudioLines, Play } from "lucide-react";
 import { useState } from "react";
 import { LENGTH_PLAN, LENGTHS, MAX_NAME, preferredAspect, rememberAspect, scenesIn, type Length } from "@/lib/format";
 import { LANG_CODES, type Lang } from "@/lib/contracts";
 import type { Setup } from "@/lib/state/engine";
 import { PLAYER_COLORS, type Coop } from "@/lib/state/journey";
 import { LANGUAGE_NAMES, S } from "@/lib/strings";
+import { openLayer } from "@/lib/studio";
+import { myVoices, useMyVoices } from "@/lib/voices/store";
 import { Button, cx } from "../common/Button";
 import { Dialog } from "../common/Dialog";
 import { AspectPicker } from "./AspectPicker";
 
 export type SetupKind = "story" | "drill" | "showcase";
+
+/** Who tells it: the standard storyteller, or one of the visitor's own voices. */
+function StorytellerChoice() {
+  const { voices, narrator } = useMyVoices();
+  return (
+    <div className="grid gap-1.5">
+      <label htmlFor="storyteller-voice" className="text-body font-bold">
+        Storyteller voice
+      </label>
+      <div className="flex flex-wrap gap-2">
+        <select id="storyteller-voice" value={narrator ?? ""} onChange={(e) => myVoices.setNarrator(e.target.value || null)} className="h-11 min-w-0 flex-1 rounded-btn border border-line-strong bg-surface-2 px-2 text-body outline-none focus:border-focus">
+          <option value="">Rangmanch storyteller</option>
+          {voices.map((v) => (
+            <option key={v.id} value={v.id}>
+              {v.name} (Your Voice)
+            </option>
+          ))}
+        </select>
+        <Button icon={<AudioLines size={16} aria-hidden />} onClick={() => openLayer("voices")}>
+          My Voices
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 /** Shown before the stage opens: name, canvas and length. Mount it to open it. */
 export function ProjectSetup({ kind, subtitle, onStart, onCancel }: { kind: SetupKind; subtitle?: string; onStart: (setup: Setup) => void; onCancel: () => void }) {
@@ -129,6 +156,7 @@ export function ProjectSetup({ kind, subtitle, onStart, onCancel }: { kind: Setu
           </fieldset>
         )}
         <AspectPicker value={aspect} onChange={setAspect} />
+        <StorytellerChoice />
         {kind === "story" && (
           <fieldset>
             <legend className="mb-2 text-body font-bold">{S.setup.length}</legend>

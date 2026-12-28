@@ -20,8 +20,17 @@ export function videoType(): string | null {
 
 export const videoExt = () => (videoType()?.startsWith("video/mp4") ? "mp4" : "webm");
 
+/** Extras the story reel adds around the same recording. The plain video export passes none. */
+export interface Dressing {
+  intro?: { ms: number; draw: (ctx: CanvasRenderingContext2D) => void };
+  outro?: { ms: number; draw: (ctx: CanvasRenderingContext2D) => void };
+  /** Painted over every story frame, such as a watermark. */
+  overlay?: (ctx: CanvasRenderingContext2D) => void;
+  bitrate?: number;
+}
+
 /** `audio` must be created inside the tap that asked for the video. This closes it. */
-export async function recordVideo(doc: ExportDoc, audio: AudioContext, signal: AbortSignal, onProgress: (pct: number) => void): Promise<Blob> {
+export async function recordVideo(doc: ExportDoc, audio: AudioContext, signal: AbortSignal, onProgress: (pct: number) => void, dress: Dressing = {}): Promise<Blob> {
   const type = videoType();
   if (!type) throw new Error("video not supported");
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -34,7 +43,15 @@ export async function recordVideo(doc: ExportDoc, audio: AudioContext, signal: A
     await audio.resume().catch(() => undefined);
     signal.throwIfAborted();
     const { canvas, ctx } = canvasOf(EXPORT_SIZE[doc.aspect].w, EXPORT_SIZE[doc.aspect].h);
-    const frame = (t: number) => {
+    const introMs = dress.intro?.ms ?? 0;
+    const totalMs = introMs + doc.totalMs + (dress.outro?.ms ?? 0);
+    const frame = (at: number) => {
+      if (at < introMs) return dress.intro!.draw(ctx);
+      if (dress.outro && at >= introMs + doc.totalMs) return dress.outro.draw(ctx);
+      story(at - introMs);
+      dress.overlay?.(ctx);
+    };
+    const story = (t: number) => {
       const part = doc.parts.findLast((p) => t >= p.startMs) ?? doc.parts[0];
       const local = t - part.startMs;
       if (part.id === "choice") {
@@ -52,7 +69,7 @@ export async function recordVideo(doc: ExportDoc, audio: AudioContext, signal: A
     const out = audio.createMediaStreamDestination();
     const voiced = doc.parts.flatMap((p) => p.cues).filter((c) => c.clip);
     if (voiced.length && audio.state === "running") out.stream.getAudioTracks().forEach((track) => stream!.addTrack(track));
-    recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 3_000_000 });
+    recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: dress.bitrate ?? 3_000_000 });
     const chunks: Blob[] = [];
     recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
     const stopped = new Promise<void>((resolve, reject) => {
@@ -66,7 +83,7 @@ export async function recordVideo(doc: ExportDoc, audio: AudioContext, signal: A
       const source = audio.createBufferSource();
       source.buffer = cue.clip!.buffer;
       source.connect(out);
-      source.start(base + cue.startMs / 1000);
+      source.start(base + (introMs + cue.startMs) / 1000);
     }
     // The sound clock drives the picture, so the two cannot drift. With no sound, the wall clock does.
     const sound = audio.state === "running";
@@ -95,9 +112,9 @@ export async function recordVideo(doc: ExportDoc, audio: AudioContext, signal: A
         if (signal.aborted) return reject(new DOMException("cancelled", "AbortError"));
         if (document.hidden) return;
         const t = Math.max(0, now());
-        frame(Math.min(t, doc.totalMs - 1));
-        onProgress(Math.min(99, Math.floor((t / doc.totalMs) * 100)));
-        if (t >= doc.totalMs) resolve();
+        frame(Math.min(t, totalMs - 1));
+        onProgress(Math.min(99, Math.floor((t / totalMs) * 100)));
+        if (t >= totalMs) resolve();
       }, 1000 / 30);
     });
     recorder.stop();

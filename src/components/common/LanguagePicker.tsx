@@ -1,11 +1,12 @@
 "use client";
 import * as Popover from "@radix-ui/react-popover";
-import { Check } from "lucide-react";
+import { AudioLines, Check } from "lucide-react";
 import { useState, type ReactElement } from "react";
 import { LANG_CODES } from "@/lib/contracts";
 import { usePhone } from "@/lib/hooks/useMedia";
 import { engine, useApp } from "@/lib/state/engine";
 import { LANGUAGE_NAMES, S } from "@/lib/strings";
+import { openLayer } from "@/lib/studio";
 import { cx } from "./Button";
 import { Sheet } from "./Sheet";
 import { useLayerRoot } from "./Tooltip";
@@ -39,6 +40,21 @@ function Grid({ onPick }: { onPick: () => void }) {
   );
 }
 
+function OwnVoice({ onPick }: { onPick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        onPick();
+        openLayer("voices");
+      }}
+      className="press mt-3 flex min-h-11 w-full items-center gap-2 rounded-btn border border-line bg-surface-2 px-3 text-left text-meta font-semibold text-text hover:border-line-strong"
+    >
+      <AudioLines size={16} aria-hidden /> Hear this in your own voice
+    </button>
+  );
+}
+
 /** Popover on larger screens, sheet on phones. The trigger is whatever you pass in. */
 export function LanguagePicker({ children }: { children: ReactElement }) {
   const [open, setOpen] = useState(false);
@@ -52,6 +68,7 @@ export function LanguagePicker({ children }: { children: ReactElement }) {
         </span>
         <Sheet open={open} onOpenChange={setOpen} title={S.language.title} description={S.language.hint}>
           <Grid onPick={() => setOpen(false)} />
+          <OwnVoice onPick={() => setOpen(false)} />
         </Sheet>
       </>
     );
@@ -68,6 +85,7 @@ export function LanguagePicker({ children }: { children: ReactElement }) {
         >
           <p className="mb-3 text-meta text-text-2">{S.language.hint}</p>
           <Grid onPick={() => setOpen(false)} />
+          <OwnVoice onPick={() => setOpen(false)} />
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

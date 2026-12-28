@@ -11,6 +11,7 @@ import { SavedStoryActions, WrapCard } from "../wrap/Wrap";
 import { LANGUAGE_NAMES, S } from "@/lib/strings";
 import { cx, IconButton } from "../common/Button";
 import { LanguagePicker } from "../common/LanguagePicker";
+import { ReelButton } from "../reel/ReelButton";
 import { InlineRename } from "../common/Rename";
 import { ScreenSwitcher } from "../setup/ScreenSwitcher";
 import { Sheet } from "../common/Sheet";
@@ -27,7 +28,7 @@ import { Timeline } from "./Timeline";
 import { TranscriptCard } from "./TranscriptCard";
 
 function Details({ onJump }: { onJump?: () => void }) {
-  const { story } = useApp();
+  const { story, origin, phase } = useApp();
   return (
     <div className="grid gap-3.5">
       <div className="card p-4">
@@ -35,6 +36,8 @@ function Details({ onJump }: { onJump?: () => void }) {
       </div>
       <div className="card p-4">
         <ExportCard />
+        {/* A showcase can be made into a reel without watching it through. */}
+        {origin === "showcase" && phase !== "done" && <ReelButton className="mt-2" />}
       </div>
       <WrapCard />
       <div className="card p-4">

@@ -243,3 +243,9 @@ export async function storiesLeft(req: Request): Promise<number> {
   }
   return credits >= DAILY_CREDITS - 1 ? 0 : Math.max(0, DAILY_STORIES - used);
 }
+
+/** A small daily counter (per visitor) for the heavier studio jobs. Same table, no schema change. */
+export async function reserveCount(own: boolean, scope: string, limit: number): Promise<void> {
+  if (own) return;
+  if (!(await take(scope, "stories", 1, limit))) throw new QuotaExhausted();
+}

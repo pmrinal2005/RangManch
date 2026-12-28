@@ -7,6 +7,7 @@ import { Button, cx } from "../common/Button";
 import { LanguagePicker } from "../common/LanguagePicker";
 import { PageCrop } from "../drill/PageView";
 import { newStory } from "../shell/NewStoryCard";
+import { ReelButton } from "../reel/ReelButton";
 import { WrapActions } from "../wrap/Wrap";
 
 /** What happens after the last line. Kind either way: no buzzer and no red. */
@@ -46,6 +47,7 @@ export function EndingCard({ onFresh, docked }: { onFresh?: () => void; docked?:
         </div>
       )}
       <WrapActions className="mt-3" />
+      <ReelButton className="mt-2" />
       <div className="mt-2 grid grid-cols-2 gap-2">
         <Button look="primary" icon={<Mic {...icon} strokeWidth={2} />} onClick={onFresh ?? newStory} className="col-span-2">
           {onFresh ? S.ending.freshDrill : S.ending.fresh}

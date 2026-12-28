@@ -3,6 +3,7 @@ import { motion } from "motion/react";
 import { engine, useApp } from "@/lib/state/engine";
 import { S } from "@/lib/strings";
 import { cx } from "../common/Button";
+import { VoiceControls } from "../voices/VoiceControls";
 import { AssetCanvas, SimpleShape } from "./SmallCanvas";
 
 export function CastRow() {
@@ -41,6 +42,7 @@ export function CastRow() {
           })}
         </ul>
       )}
+      <VoiceControls />
     </section>
   );
 }

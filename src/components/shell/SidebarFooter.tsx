@@ -1,10 +1,11 @@
 "use client";
 import * as Popover from "@radix-ui/react-popover";
-import { ChevronUp, CircleHelp, Info, MessageSquare, Settings } from "lucide-react";
+import { ChevronUp, CircleHelp, Info, MessageSquare, Settings, AudioLines } from "lucide-react";
 import { useRef, useState } from "react";
 import { useHasApiKey } from "@/lib/hooks/useHasApiKey";
 import { engine, useApp } from "@/lib/state/engine";
 import { LINKS, S } from "@/lib/strings";
+import { openLayer } from "@/lib/studio";
 import { cx } from "../common/Button";
 
 const ITEM = "press flex h-11 w-full items-center gap-3 rounded-btn px-3 text-left text-body font-semibold text-text-2 hover:bg-surface-2 hover:text-text";
@@ -93,6 +94,20 @@ export function SidebarFooter({ onDone, onMenu, onDialog }: { onDone?: () => voi
               <MessageSquare size={18} strokeWidth={1.75} aria-hidden />
               {S.nav.feedback}
             </a>
+            <button
+              type="button"
+              className={ITEM}
+              onClick={() => {
+                toDialog.current = true;
+                change(false);
+                onDialog?.();
+                onDone?.();
+                openLayer("voices");
+              }}
+            >
+              <AudioLines size={18} strokeWidth={1.75} aria-hidden />
+              My Voices
+            </button>
             <hr className="my-1 border-line" />
             <button type="button" className={ITEM} onClick={() => fromMenu("settings")}>
               <Settings size={18} strokeWidth={1.75} aria-hidden />

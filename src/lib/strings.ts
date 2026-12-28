@@ -409,7 +409,7 @@ export const S = {
   },
   limits: {
     title: "Limitations",
-    list: [ROUGH, "A spoken idea or answer can be up to 25 seconds long.", "You can make three new stories a day. Showcases are always free to play.", `Safety drills help people understand a page. ${LABEL}`],
+    list: [ROUGH, "A spoken idea or answer can be up to 25 seconds long.", "You can make three new stories a day. Showcases are always free to play.", `Safety drills help people understand a page. ${LABEL}`, "Cloned voices are a beta Sarvam feature. A likeness can be imperfect, especially in a language the speaker does not speak.", "Story reels record in real time and dubbing covers reels up to 3 minutes. Dubbing changes the voices; captions on the video stay in the language they were recorded in."],
   },
   settings: {
     title: "Settings",
@@ -429,6 +429,9 @@ export const S = {
     list: [
       "What you say and the pages you upload are sent to Sarvam for processing.",
       "This app does not store your mic audio.",
+      "My Voices: the 10 to 15 second clip you confirm is sent to Sarvam to create a cloned voice. It stays in the Sarvam account of the key used until you delete it. This app keeps only the voice's name and id in this browser.",
+      "Lines spoken in a cloned voice are not cached on the server or saved with recent stories. Files you export (video, audio, storybook) do contain them, and deleting the voice does not delete those files.",
+      "Dubbing sends your story reel to Sarvam Content Studio, which copies the voices in it into the new language. Sarvam keeps the job under its own terms.",
       "Recent stories stay on this device. They hold the story, its drawings and its voices, never your recording, your answer or your page.",
       "Settings stay on this device too. There are no accounts.",
       "To avoid paying twice, the server keeps story plans, drawings and generated voices. A safety page is kept as its extracted rules, not as the file.",

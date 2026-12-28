@@ -100,8 +100,59 @@ function decision(model, q, key, body) {
   return { choice: pick, probabilities: Object.fromEntries(ids.map((i) => [i, i === pick ? p : (1 - p) / (ids.length - 1)])) };
 }
 
+/* Content Studio stand-ins: cloned voices and one-language dubbing jobs. */
+async function studio(req, res, path, body, entry, port, state, send) {
+  const url = new URL(path, "http://x");
+  const p = url.pathname;
+  if (p === "/voices/create") {
+    const form = await formOf(req, body);
+    const file = form.get("file");
+    entry.form = { name: form.get("name"), language: form.get("language"), type: file.type, size: file.size, consent: form.get("consent") };
+    if (form.get("name").includes("FULL")) return send({ error: { code: "TIER_LIMIT_REACHED", message: "limit" } }, 403), true;
+    return send({ status: "success", data: { voice_id: `svc-mock-${++state.n}`, status: "saved" } }, 201), true;
+  }
+  if (p === "/voices/clone") {
+    const form = await formOf(req, body);
+    entry.form = { voice: form.get("voice_id"), language: form.get("language_code"), text: form.get("text") };
+    if (form.get("text").includes("MOCK-FAIL")) return send({ error: { message: "model down" } }, 500), true;
+    return send({ audio_b64: wav() }), true;
+  }
+  if (p.startsWith("/voices/delete/")) return res.writeHead(204).end(), true;
+  if (!p.startsWith("/dubbing/")) return false;
+  const [, , kind, id, verb] = p.split("/");
+  if (kind === "jobs" && !id) {
+    const json = (entry.json = JSON.parse(body));
+    const jobId = `dub_${++state.n}`;
+    state.jobs[jobId] = { target: json.target_langs[0], blocks: {}, file: null, started: false, polls: 0 };
+    return send({ status: "success", data: { job_id: jobId, upload_url: `http://127.0.0.1:${port}/dubbing/uploads/${jobId}?sig=mock` } }), true;
+  }
+  const job = state.jobs[id];
+  if (!job) return send({ status: "error", code: "NOT_FOUND", message: "no job" }, 404), true;
+  if (kind === "uploads") {
+    entry.size = body.length;
+    const comp = url.searchParams.get("comp");
+    if (comp === "block") job.blocks[url.searchParams.get("blockid")] = body;
+    else if (comp === "blocklist") job.file = Buffer.concat([...body.toString().matchAll(/<Latest>(.*?)<\/Latest>/g)].map((m) => job.blocks[m[1]]));
+    else job.file = body;
+    return res.writeHead(201).end(), true;
+  }
+  if (kind === "files") return res.writeHead(200, { "content-type": verb === "srt" ? "text/plain" : "video/mp4" }).end(verb === "srt" ? "1\n00:00:00,000 --> 00:00:02,000\nMock subtitle\n" : job.file), true;
+  if (verb === "start") return (job.started = Boolean(job.file)), send({ status: "success", data: {} }), true;
+  if (verb === "live-status") {
+    job.polls++;
+    const status = !job.started ? "queued" : job.polls < 2 ? "in_progress" : "completed";
+    return send({ data: { job_id: id, status, progress: status === "completed" ? 100 : 40, current_step_label: "Translating" } }), true;
+  }
+  if (verb === "export-status") {
+    const file = (export_type, k) => ({ target_language: job.target, export_type, status: "completed", download_url: `http://127.0.0.1:${port}/dubbing/files/${id}/${k}` });
+    return send({ data: { exports: [file("video", "video"), file("srt", "srt")] } }), true;
+  }
+  return false;
+}
+
 export function startMock(port) {
   const log = [];
+  const state = { n: 0, jobs: {} };
   const server = createServer((req, res) => {
     const chunks = [];
     req.on("data", (c) => chunks.push(c));
@@ -112,6 +163,7 @@ export function startMock(port) {
       const entry = { path, method: req.method };
       log.push(entry);
       try {
+        if (await studio(req, res, path, body, entry, port, state, send)) return;
         if (path === "/v2/chat/completions") {
           const json = (entry.json = JSON.parse(body));
           const system = json.messages[0].content;
@@ -188,5 +240,5 @@ export function startMock(port) {
       }
     });
   });
-  return new Promise((done) => server.listen(port, "127.0.0.1", () => done({ log, close: () => server.close() })));
+  return new Promise((done) => server.listen(port, "127.0.0.1", () => done({ log, state, close: () => server.close() })));
 }

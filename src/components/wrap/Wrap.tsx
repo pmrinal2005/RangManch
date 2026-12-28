@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useApp } from "@/lib/state/engine";
 import { isLoading } from "@/lib/state/machine";
 import { Button, cx } from "../common/Button";
+import { ReelButton } from "../reel/ReelButton";
 import { ComicDialog } from "./ComicDialog";
 import { Debrief } from "./Debrief";
 import { StoryMap } from "./StoryMap";
@@ -45,6 +46,7 @@ export function WrapCard() {
       <h3 className="mb-2 text-body font-bold">After the story</h3>
       {/* Three buttons do not fit side by side in the narrow panel, so the last takes its own row. */}
       <WrapActions className="!grid-flow-row grid-cols-2 [&>button:nth-of-type(3)]:col-span-2" />
+      <ReelButton className="mt-2" />
     </section>
   );
 }
@@ -53,5 +55,10 @@ export function WrapCard() {
 export function SavedStoryActions() {
   const { phase, origin } = useApp();
   if (origin !== "replay" || phase === "done" || isLoading(phase) || phase === "home") return null;
-  return <WrapActions className="w-full max-w-[480px]" />;
+  return (
+    <div className="grid w-full max-w-[480px] gap-2">
+      <WrapActions />
+      <ReelButton />
+    </div>
+  );
 }

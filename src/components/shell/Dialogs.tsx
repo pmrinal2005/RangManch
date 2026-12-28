@@ -1,12 +1,13 @@
 "use client";
 import * as Switch from "@radix-ui/react-switch";
-import { ArrowRight, Info, Keyboard, MessageSquare, Mic, Pencil, Play, Search, Sparkles, Trash2, Volume2, type LucideIcon } from "lucide-react";
+import { ArrowRight, AudioLines, Info, Keyboard, MessageSquare, Mic, Pencil, Play, Search, Sparkles, Trash2, Volume2, type LucideIcon } from "lucide-react";
 import { motion } from "motion/react";
 import { useId, useState } from "react";
 import { engine, useApp } from "@/lib/state/engine";
 import { clearRecents, deleteRecent, useRecents } from "@/lib/storage/recents";
 import { settings, useSettings, type CaptionSize } from "@/lib/storage/settings";
 import { LANGUAGE_NAMES, S } from "@/lib/strings";
+import { openLayer } from "@/lib/studio";
 import { Button, buttonStyle, cx, IconButton } from "../common/Button";
 import { Dialog } from "../common/Dialog";
 import { RenameDialog } from "../common/Rename";
@@ -173,6 +174,17 @@ function SettingsPanel() {
       <Toggle label={S.settings.motion} hint={S.settings.motionHint} on={s.reduceMotion} onChange={(reduceMotion) => settings.set({ reduceMotion })} />
       <Toggle label="Background sounds" hint="Soft mood sounds under the voices." on={s.ambience} onChange={(ambience) => settings.set({ ambience })} />
       <Toggle label={S.settings.hero} on={s.autoplayHero} onChange={(autoplayHero) => settings.set({ autoplayHero })} />
+      <div className="pt-4">
+        <Button
+          icon={<AudioLines size={18} strokeWidth={1.75} aria-hidden />}
+          onClick={() => {
+            engine.openDialog(null);
+            openLayer("voices");
+          }}
+        >
+          My Voices · Apni Awaaz
+        </Button>
+      </div>
       {available && (
         <div className="pt-4">
           <ClearAll label={S.settings.clear} disabled={!items.length} onDone={() => engine.toast(S.settings.cleared)} />

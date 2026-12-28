@@ -40,6 +40,8 @@ export interface Timeline {
   moodFrom?: Mood;
   /** Direction for the camera. Left out, it eases toward the scene's focus. */
   camera?: CameraMove;
+  /** Softer camera moves, for the exported reel. The live stage leaves this out. */
+  gentle?: boolean;
   /** Set when the last ending line is over. */
   confettiFrom?: number;
   prelude?: { title?: string; titleAt: number; brief?: string; briefAt: number };

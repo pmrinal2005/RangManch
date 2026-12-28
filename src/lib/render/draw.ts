@@ -313,7 +313,20 @@ function headOf(story: Story, assets: AssetMap, place: Placement): { x: number; 
 }
 const frameOf = (tl: Timeline): Frame => tl.frame ?? FRAMES["9:16"];
 
+/** A reel keeps the camera's feel at a fraction of the push, so nobody at the edge is cut off. */
 function cameraAt(story: Story, assets: AssetMap, tl: Timeline, tMs: number): Camera {
+  const cam = liveCamera(story, assets, tl, tMs);
+  if (!tl.gentle) return cam;
+  const frame = frameOf(tl);
+  const zoom = 1 + (cam.zoom - 1) * 0.2;
+  // Pans shrink with the zoom, and never past the painted picture.
+  const slack = (frame.w / 2) * (1 - 1 / zoom);
+  const halfH = frame.h / 2 / zoom;
+  const [top, bottom] = frame.id === "9:16" ? [halfH, H - halfH + LIFT] : [frame.top + halfH, frame.top + frame.h - halfH];
+  return { zoom, cx: Math.min(W / 2 + slack, Math.max(W / 2 - slack, cam.cx)), cy: Math.min(bottom, Math.max(top, cam.cy)) };
+}
+
+function liveCamera(story: Story, assets: AssetMap, tl: Timeline, tMs: number): Camera {
   const frame = frameOf(tl);
   const tall = frame.id === "9:16";
   const lift = tall ? LIFT : 0;

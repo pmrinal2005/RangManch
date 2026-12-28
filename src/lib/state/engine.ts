@@ -2,6 +2,8 @@ import { useSyncExternalStore } from "react";
 import { showcaseAssets, showcaseIn, type Showcase } from "@/fixtures/showcases";
 import { SAMPLE_PAGE } from "@/fixtures/stories";
 import { ApiError, call, delay, within } from "../api";
+import { speakCloned, voiceProblem } from "../voices/api";
+import { myVoices } from "../voices/store";
 import { StagePlayer, type Clip } from "../audio/player";
 import type { ExportSnapshot } from "../export/model";
 import {
@@ -184,6 +186,16 @@ export class StoryEngine {
   /** Said once per showcase: some lines are being spoken live rather than played. */
   private liveNote = false;
 
+  /** Line id -> who says it, so a custom voice can be matched to its lines. */
+  private speakers = new Map<string, string>();
+  /** Recent failures per cloned voice: after two, stop asking until the choice changes. */
+  private cloneFails = new Map<string, number>();
+  private toldFallback = false;
+  private voiceChoice = "";
+  private revoiceRun = 0;
+  /** The voice changed while paused: the scene starts again on resume. */
+  private restartOnResume = false;
+
   /* ---------- store ---------- */
 
   get = () => this.state;
@@ -236,6 +248,8 @@ export class StoryEngine {
     window.addEventListener("beforeunload", closing);
     document.addEventListener("visibilitychange", hidden);
     document.addEventListener("click", tapped, true);
+    this.voiceChoice = this.choiceOfVoices();
+    const unvoice = myVoices.subscribe(() => this.voicesChanged());
     const stop = new AbortController();
     void this.loadStatus(stop.signal);
     const badKey = () => this.toast("Sarvam rejected the API key. Use the key button on the home page to change it.", "error");
@@ -243,6 +257,7 @@ export class StoryEngine {
     return () => {
       stop.abort();
       unsettle();
+      unvoice();
       window.removeEventListener("rm:bad-key", badKey);
       window.removeEventListener("online", online);
       window.removeEventListener("offline", online);
@@ -380,6 +395,12 @@ export class StoryEngine {
     this.home = null;
     this.timeline = this.prelude();
     this.flow("RESET", { composerNote: note });
+    this.speakers.clear();
+    this.cloneFails.clear();
+    this.toldFallback = false;
+    this.restartOnResume = false;
+    myVoices.clearCast();
+    this.voiceChoice = this.choiceOfVoices();
   }
   private sendHome(note: string | null) {
     this.reset(note);
@@ -784,14 +805,140 @@ export class StoryEngine {
   }
 
   private clipKey(lineId: string, lang = this.state.language) {
-    return `${lang}:${lineId}`;
+    const own = myVoices.voiceFor(this.speakers.get(lineId) ?? "");
+    return own ? `${own.id}~${lang}:${lineId}` : `${lang}:${lineId}`;
+  }
+
+  /** The clip to play: the chosen voice, or the standard one if that is not there. */
+  private clipFor(lineId: string, lang = this.state.language): Clip | undefined {
+    return this.clips.get(this.clipKey(lineId, lang)) ?? this.clips.get(`${lang}:${lineId}`) ?? undefined;
+  }
+
+  /** True once the line is spoken in the visitor's cloned voice. */
+  private async cloneLine(line: SpokenLine, lang: Lang, signal: AbortSignal): Promise<boolean> {
+    const voice = myVoices.voiceFor(line.who);
+    if (!voice) return false;
+    const key = `${voice.id}~${lang}:${line.id}`;
+    if (this.clips.get(key)) return true;
+    if ((this.cloneFails.get(voice.id) ?? 0) < 2) {
+      try {
+        const data = await speakCloned(voice, line.text, lang, signal);
+        const clip = await within(this.player.decode(data), 4000, null);
+        if (clip) {
+          clip.data = data;
+          if (!signal.aborted) this.clips.set(key, clip);
+          this.cloneFails.delete(voice.id);
+          return true;
+        }
+      } catch (e) {
+        if (signal.aborted) return false;
+        this.cloneFails.set(voice.id, (this.cloneFails.get(voice.id) ?? 0) + 1);
+        if (!this.toldFallback) {
+          this.toldFallback = true;
+          this.toast(`${voice.name}'s voice could not be used just now, so the storyteller is filling in. ${voiceProblem(e)}`, "error");
+        }
+      }
+    }
+    return false;
+  }
+
+  private choiceOfVoices() {
+    const { narrator, cast } = myVoices.get();
+    return JSON.stringify([narrator, cast]);
+  }
+
+  private voicesChanged() {
+    // A deleted voice takes its audio with it.
+    const kept = new Set(myVoices.get().voices.map((v) => v.id));
+    for (const key of [...this.clips.keys()]) if (key.includes("~") && !kept.has(key.split("~")[0])) this.clips.delete(key);
+    const choice = this.choiceOfVoices();
+    if (choice === this.voiceChoice) return;
+    this.voiceChoice = choice;
+    this.cloneFails.clear();
+    this.toldFallback = false;
+    void this.revoice();
+  }
+
+  /** Readies the lines already on stage in the newly chosen voice, then restarts the scene. */
+  private async revoice() {
+    const { phase, story, slotScene, scenes, language } = this.state;
+    if (!story || !language || phase === "home" || isLoading(phase)) return;
+    const run = ++this.revoiceRun;
+    const { signal } = this.session;
+    const lines = Object.values(slotScene).flatMap((id) => (id && scenes[id] ? this.linesOf(scenes[id]) : []));
+    const narrator = myVoices.voiceFor("narrator");
+    if (narrator) this.toast(`Warming up ${narrator.name}'s voice…`);
+    await this.voice(lines, signal);
+    if (signal.aborted || run !== this.revoiceRun) return;
+    if (this.state.phase !== "playing" || this.state.holding) return;
+    if (this.state.paused) this.restartOnResume = true;
+    else this.jump(this.state.slot);
+  }
+
+  /* ---------- the story reel ---------- */
+
+  /** Why a reel cannot be made yet. Showcases and saved stories need not be watched to the end. */
+  reelBlock(state: AppState = this.state): string | null {
+    const block = exportBlock(state);
+    if (!block) return null;
+    const { story, language, phase, translating, error, totalChapters, book } = state;
+    if (!this.still || !story || !language || phase === "home" || isLoading(phase) || translating || error) return block;
+    if (totalChapters > 1 && !(book.length === totalChapters && book.slice(0, -1).every((c) => c.verdict))) return block;
+    return null;
+  }
+
+  /** Like the export snapshot, with every line voiced. For a finished-story source, `verdict` picks the ending. */
+  async reelSnapshot(verdict: Verdict): Promise<ExportSnapshot | null> {
+    const { signal } = this.session;
+    if (this.reelBlock()) return null;
+    if (!exportBlock(this.state)) {
+      const snap = this.exportSnapshot();
+      if (!snap) return null;
+      for (const part of snap.parts) await this.voice(this.linesOf(part.scene), signal, snap.language, snap.story, true);
+      return signal.aborted ? null : this.exportSnapshot();
+    }
+    const still = this.still;
+    const { story, language, mode, scenes, slotScene, brief, book, totalChapters, aspect } = this.state;
+    if (!still || !story || !language) return null;
+    const final = totalChapters > 1 ? book[totalChapters - 1] : undefined;
+    let chosen = verdict;
+    let ends = still.endings(chosen, language).filter(Boolean);
+    if (ends.length < 2) {
+      chosen = verdict === "safe" ? "unsafe" : "safe";
+      ends = still.endings(chosen, language).filter(Boolean);
+    }
+    const held = final ? [scenes[final.slotScene["ending-1"] ?? ""], scenes[final.slotScene["ending-2"] ?? ""]] : [];
+    if (final?.verdict === chosen && held.every(Boolean)) ends = held;
+    if (ends.length < 2) return null;
+    const chapters = final ? book.slice(0, totalChapters) : [{ story, slotScene, verdict: chosen }];
+    const parts: ExportSnapshot["parts"] = [];
+    const clips: Record<string, Clip> = {};
+    for (const [i, c] of chapters.entries()) {
+      const last = i === chapters.length - 1;
+      const list = [...MAIN_SLOTS.map((slot) => ({ slot: slot as Slot, scene: scenes[c.slotScene[slot] ?? ""] })), ...(last ? [{ slot: "ending-1" as Slot, scene: ends[0] }, { slot: "ending-2" as Slot, scene: ends[1] }] : [])];
+      if (list.some((p) => !p.scene)) return null;
+      const answered = last ? chosen : (c.verdict as Verdict);
+      parts.push(...list.map((p) => ({ ...p, question: c.story.question, verdict: answered, ...(final ? { chapter: i } : {}) })));
+      const lines = list.flatMap((p) => (p.slot === "question" ? [...p.scene.lines, { id: c.story.question.reaskId, text: c.story.question.reask, who: c.story.question.asker }] : p.scene.lines));
+      await this.voice(lines, signal, language, c.story, true);
+      if (signal.aborted) return null;
+      for (const line of lines) {
+        const clip = this.clipFor(line.id, language);
+        if (clip) clips[line.id] = clip;
+      }
+    }
+    const shown = chapters[chapters.length - 1].story;
+    return { story: shown, language, mode, aspect, verdict: chosen, title: titleOf(this.state) ?? story.title, brief: brief?.brief ?? story.brief, parts, clips, assets: { ...this.assets, ...Object.fromEntries(this.lateRepairs) } };
   }
 
   private async voice(lines: SpokenLine[], signal: AbortSignal, lang = this.state.language, story = this.story, quiet = false) {
     const { still } = this;
     await Promise.all(
       lines.map(async (line) => {
-        const key = this.clipKey(line.id, lang);
+        this.speakers.set(line.id, line.who);
+        // A chosen "Apni Awaaz" voice speaks first; anything wrong there falls through to the standard cast.
+        if (await this.cloneLine(line, lang as Lang, signal)) return;
+        const key = `${lang}:${line.id}`;
         if (this.clips.get(key)) return;
         let clip: Clip | null = null;
         try {
@@ -833,7 +980,7 @@ export class StoryEngine {
   private timelineFor(scene: Scene): Timeline {
     const story = this.story;
     const lang = this.state.language ?? story.language;
-    const clips = Object.fromEntries(scene.lines.map((l) => [l.id, this.clips.get(this.clipKey(l.id)) ?? undefined]));
+    const clips = Object.fromEntries(scene.lines.map((l) => [l.id, this.clipFor(l.id)]));
     const arrivals: Record<string, number> = {};
     let fresh = 0;
     for (const place of [...scene.place].sort((a, b) => a.z - b.z)) {
@@ -893,7 +1040,7 @@ export class StoryEngine {
     this.patch({ soundMissing: this.player.deaf || this.timeline.lines.some((l) => !l.voiced) });
     this.lastLine = null;
     this.advanced = false;
-    this.player.play(this.timeline, Object.fromEntries(this.timeline.lines.map((l) => [l.id, this.clips.get(this.clipKey(l.id)) ?? undefined])));
+    this.player.play(this.timeline, Object.fromEntries(this.timeline.lines.map((l) => [l.id, this.clipFor(l.id)])));
     if (!this.soundLogged) {
       this.soundLogged = true;
       this.mark("first sound");
@@ -1298,7 +1445,8 @@ export class StoryEngine {
     const audio: Record<string, ArrayBuffer> = { ...this.savedAudio };
     const collect = (list: SpokenLine[], lang: Lang) => {
       for (const l of list) {
-        const data = this.clips.get(this.clipKey(l.id, lang))?.data;
+        // Saved stories keep the standard voices only, so deleting a cloned voice leaves no copy behind.
+        const data = this.clips.get(`${lang}:${l.id}`)?.data;
         if (data) audio[l.id] = data;
       }
     };
@@ -1334,6 +1482,11 @@ export class StoryEngine {
   /* ---------- controls ---------- */
 
   togglePlay() {
+    if (this.restartOnResume && this.state.paused) {
+      this.restartOnResume = false;
+      this.jump(this.state.slot);
+      return;
+    }
     if (this.state.needsTap) return this.tapToPlay();
     if (this.state.paused) {
       this.player.resume();
@@ -1808,7 +1961,7 @@ export class StoryEngine {
     if (!line || line === this.timeline.lines[0]) return;
     this.player.play(
       this.timeline,
-      Object.fromEntries(this.timeline.lines.map((l) => [l.id, this.clips.get(this.clipKey(l.id)) ?? undefined])),
+      Object.fromEntries(this.timeline.lines.map((l) => [l.id, this.clipFor(l.id)])),
       Math.max(0, line.startMs - 60),
     );
   }
@@ -1828,7 +1981,7 @@ export class StoryEngine {
     const clips: Record<string, Clip> = {};
     for (const { scene, chapter: at = chapter } of parts as { scene: Scene; chapter?: number }[]) {
       for (const line of scene.lines) {
-        const clip = this.clips.get(this.clipKey(line.id, language)) ?? this.clips.get(this.clipKey(line.id, book[at]?.story.language ?? language));
+        const clip = this.clipFor(line.id, language) ?? this.clipFor(line.id, book[at]?.story.language ?? language);
         if (clip) clips[line.id] = clip;
       }
     }

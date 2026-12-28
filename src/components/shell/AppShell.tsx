@@ -10,6 +10,7 @@ import { S } from "@/lib/strings";
 import { applyTheme } from "@/lib/theme";
 import { ErrorBoundary } from "../common/ErrorBoundary";
 import { Toasts } from "../common/Toast";
+import { StudioLayers } from "../StudioLayers";
 import { Dialogs } from "./Dialogs";
 import { MobileDrawer } from "./MobileDrawer";
 import { Sidebar } from "./Sidebar";
@@ -55,6 +56,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
           <MobileDrawer open={menuOn === path} onOpenChange={(o) => setMenuOn(o ? path : null)} />
           <Dialogs />
+          <StudioLayers />
           <Toasts />
         </MenuContext.Provider>
       </Tooltip.Provider>

@@ -222,6 +222,21 @@
   }
 }
 
+/* ---------- composer hairline (components/home/ComposerBorder) ---------- */
+
+/* A few soft pixels hugging the lit arcs. Paper gets the line alone. */
+.composer-bloom {
+  filter: blur(3px);
+}
+:is([data-theme="storybook"], [data-theme="paper"]) .composer-bloom {
+  display: none;
+}
+@media print {
+  .composer-border {
+    display: none;
+  }
+}
+
 /* ---------- surfaces ---------- */
 
 @utility card {

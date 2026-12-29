@@ -3,7 +3,7 @@
  * loop, pre-rendered sprites. It only listens to the window and never takes a
  * click, and it knows nothing about the story engine.
  */
-import { charsOf, clamp, compose, DEPTH, emberCount, frac, glyphCount, makeEmber, makeGlyph, MARGIN, marginOf, SCRIPTS, smooth, yieldRadius, type Ember, type Glyph, type Script, type Tier } from "./field";
+import { charsOf, clamp, compose, DEPTH, emberCount, frac, glyphCount, hueAt, makeEmber, makeGlyph, MARGIN, marginOf, mixRgb, RANGMANCH, SCRIPTS, smooth, yieldRadius, type Ember, type Glyph, type Rgb, type Script, type Tier } from "./field";
 import { driftSignals, onDriftSignal } from "./signals";
 
 /** "night" is the dark stage. "day" is any paper page in Light Mode. "ink" is the drill's paper page in Dark Mode. */
@@ -13,18 +13,17 @@ type Kind = "rest" | "hot";
 /**
  * `rest` alphas run from the smallest to the largest letter of a tier, and only
  * ever fall as letters grow: big shapes stay recessed watermarks. `hot` is the
- * most a letter wakes under the cursor.
+ * most a letter wakes under the cursor. `day` has one hover colour; in Dark Mode
+ * the hover colour comes from where the letter is (`hueAt` in field.ts).
  */
 const PALETTE = {
   night: {
     rest: "226,190,148",
-    hot: "255,142,62",
     restA: { tiny: [0.16, 0.145], medium: [0.135, 0.11], anchor: [0.085, 0.055] },
     hotA: { tiny: 0.8, medium: 0.8, anchor: 0.3 },
   },
   ink: {
     rest: "104,74,50",
-    hot: "46,26,12",
     restA: { tiny: [0.13, 0.115], medium: [0.11, 0.085], anchor: [0.07, 0.045] },
     hotA: { tiny: 0.72, medium: 0.7, anchor: 0.24 },
   },
@@ -36,6 +35,15 @@ const PALETTE = {
     hotA: { tiny: 0.5, medium: 0.48, anchor: 0.28 },
   },
 } as const;
+
+/** How far hover colour settles towards the resting ink on the drill and during stories. */
+const CALM_MUTE = 0.28;
+/** While gathering, the share of the trip over which a letter turns from its own hue to amber. */
+const AMBER_FROM = 0.12;
+const AMBER_SPAN = 0.65;
+const AMBER: { glow: Rgb; ink: Rgb } = { glow: [255, 156, 58], ink: RANGMANCH.saffron.ink };
+/** Colour channels are rounded to this, so a sprite is re-tinted only on a visible change. */
+const TINT_STEP = 6;
 
 /** The least a letter keeps while it passes under a larger one. Zero lets it vanish. */
 const OVERLAP_FLOOR: Record<Tone, number> = { night: 0, ink: 0, day: 0.65 };
@@ -59,6 +67,15 @@ interface Sprite {
   /** CSS pixels. */
   side: number;
 }
+
+/** One lit letter or ember in its current colour. */
+interface Tint {
+  image: HTMLCanvasElement;
+  key: string;
+}
+
+const toStep = (n: number) => Math.min(255, Math.round(n / TINT_STEP) * TINT_STEP);
+const rgbKey = (rgb: Rgb) => `${toStep(rgb[0])},${toStep(rgb[1])},${toStep(rgb[2])}`;
 
 interface Box {
   left: number;
@@ -92,6 +109,15 @@ export function startDrift(canvas: HTMLCanvasElement): () => void {
 
   const sprites = new Map<string, Sprite>();
   let emberSprite: HTMLCanvasElement | null = null;
+  // Only the letters that are lit right now hold a tinted copy.
+  const tints = new Map<Glyph, Tint>();
+  const emberTints = new Map<string, HTMLCanvasElement>();
+  /** Throws away everything pre-rendered. */
+  const forget = () => {
+    sprites.clear();
+    tints.clear();
+    emberTints.clear();
+  };
   let families: Record<Script, string> = { deva: "sans-serif", taml: "sans-serif", beng: "sans-serif", latn: "Georgia, serif" };
 
   // How far the current has carried everything, as fractions of the field. Never
@@ -130,15 +156,16 @@ export function startDrift(canvas: HTMLCanvasElement): () => void {
     s.textBaseline = "middle";
     s.font = `500 ${g.size}px ${families[g.script]}`;
     const mid = side / 2;
-    const rgb = PALETTE[tone][kind];
+    // In Dark Mode the hot sprite is a white mask; `tinted` gives letter and halo one hue.
+    const rgb = kind === "rest" ? PALETTE[tone].rest : tone === "day" ? PALETTE.day.hot : "255,255,255";
     if (glow) {
-      // A warm halo like the one around the mic button, baked once.
-      s.shadowColor = g.tier === "anchor" ? "rgba(255,138,61,0.6)" : "rgba(255,138,61,0.95)";
+      // A halo like the one around the mic button, baked once.
+      s.shadowColor = g.tier === "anchor" ? "rgba(255,255,255,0.6)" : "rgba(255,255,255,0.95)";
       s.shadowBlur = halo * 0.55 * dpr;
-      s.fillStyle = "rgba(255,138,61,0.7)";
+      s.fillStyle = "rgba(255,255,255,0.7)";
       s.fillText(g.char, mid, mid);
       s.shadowBlur = halo * 0.22 * dpr;
-    } else if (tone !== "night") {
+    } else if (tone === "day" || (tone === "ink" && kind === "rest")) {
       // Letterpress: a lit lower lip makes the ink look pressed into the paper.
       s.fillStyle = "rgba(255,255,255,0.95)";
       const lip = clamp(g.size * 0.05, 0.6, 1.8);
@@ -149,6 +176,60 @@ export function startDrift(canvas: HTMLCanvasElement): () => void {
     const made = { image, side };
     sprites.set(key, made);
     return made;
+  }
+
+  /** Paints a white mask in one colour. Paper gets its letterpress lip put back underneath. */
+  function tinted(g: Glyph, mask: Sprite, rgb: Rgb): HTMLCanvasElement {
+    const colour = rgbKey(rgb);
+    const key = `${tone}|${g.char}|${g.size}|${colour}`;
+    let tint = tints.get(g);
+    if (tint?.key === key) return tint.image;
+    if (!tint) tints.set(g, (tint = { image: document.createElement("canvas"), key }));
+    tint.key = key;
+    const { image } = tint;
+    // Setting the size also wipes the canvas and its state.
+    image.width = image.height = mask.image.width;
+    const s = image.getContext("2d") as CanvasRenderingContext2D;
+    s.drawImage(mask.image, 0, 0);
+    s.globalCompositeOperation = "source-in";
+    s.fillStyle = `rgb(${colour})`;
+    s.fillRect(0, 0, image.width, image.height);
+    if (tone === "ink") {
+      const lip = clamp(g.size * 0.05, 0.6, 1.8) * dpr;
+      s.globalCompositeOperation = "destination-over";
+      s.globalAlpha = 0.95;
+      s.drawImage(mask.image, lip * 0.45, lip);
+    }
+    return image;
+  }
+
+  /** The colour a letter or ember takes at this spot, softened in calm places. */
+  function localHue(x: number, y: number): Rgb {
+    const shade = tone === "ink" ? "ink" : "glow";
+    const hue = hueAt(x / w, y / h, clock, shade);
+    if (calm < 0.01) return hue;
+    const rest = PALETTE[tone].rest.split(",").map(Number) as [number, number, number];
+    return mixRgb(hue, rest, CALM_MUTE * calm);
+  }
+
+  /** A spark in a local hue: the same shape as the amber one, with a pale core. */
+  function hueEmber(rgb: Rgb): HTMLCanvasElement {
+    const colour = rgbKey(rgb);
+    const found = emberTints.get(colour);
+    if (found) return found;
+    const image = document.createElement("canvas");
+    image.width = image.height = 48;
+    const s = image.getContext("2d") as CanvasRenderingContext2D;
+    const core = mixRgb(rgb, [255, 255, 255], 0.6).map(Math.round).join(",");
+    const glow = s.createRadialGradient(24, 24, 0, 24, 24, 24);
+    glow.addColorStop(0, `rgba(${core},1)`);
+    glow.addColorStop(0.16, `rgba(${colour},0.95)`);
+    glow.addColorStop(0.42, `rgba(${colour},0.22)`);
+    glow.addColorStop(1, `rgba(${colour},0)`);
+    s.fillStyle = glow;
+    s.fillRect(0, 0, 48, 48);
+    emberTints.set(colour, image);
+    return image;
   }
 
   function ember(): HTMLCanvasElement {
@@ -178,14 +259,14 @@ export function startDrift(canvas: HTMLCanvasElement): () => void {
       beng: stack("--font-beng", "sans-serif"),
       latn: "Georgia, 'Times New Roman', serif",
     };
-    sprites.clear();
+    forget();
     try {
       await Promise.all(SCRIPTS.map((script) => document.fonts.load(`500 32px ${families[script]}`, charsOf(script))));
     } catch {
       // A missing font falls back to the system face.
     }
     if (!alive) return;
-    sprites.clear();
+    forget();
     draw();
   }
 
@@ -197,7 +278,7 @@ export function startDrift(canvas: HTMLCanvasElement): () => void {
     if (!nextW || !nextH) return;
     const nextDpr = Math.max(1, Math.min(window.devicePixelRatio || 1, dprCap, Math.sqrt(PIXEL_BUDGET / (nextW * nextH))));
     if (nextDpr !== dpr) {
-      sprites.clear();
+      forget();
       emberSprite = null;
     }
     w = nextW;
@@ -208,7 +289,7 @@ export function startDrift(canvas: HTMLCanvasElement): () => void {
 
     if (w < 600 !== compact) {
       glyphs.length = 0;
-      sprites.clear();
+      forget();
       composed = "";
     }
     compact = w < 600;
@@ -368,6 +449,9 @@ export function startDrift(canvas: HTMLCanvasElement): () => void {
     }
     for (let i = 0; i < shownEmbers; i++) {
       const e = embers[i];
+      const d = Math.hypot(pointer.x - e.x, pointer.y - e.y);
+      const near = pointer.on && d < reach ? smooth(1 - d / reach) * soft * (1 - gather) : 0;
+      e.heat += (near - e.heat) * (1 - Math.exp(-dt * (near > e.heat ? 7 : 2.4)));
       if (wanted && box) {
         e.p += dt / (tripTime(e.x, e.y) * (1.15 - e.depth * 0.35));
         if (e.p >= 1) {
@@ -422,9 +506,16 @@ export function startDrift(canvas: HTMLCanvasElement): () => void {
       }
       if (warm > 0.008) {
         const s = sprite(g, "hot");
+        let image = s.image;
+        if (tone !== "day") {
+          // Its own hue at home; on the way to the mic it warms into amber.
+          let hue = localHue(g.x, g.y);
+          if (g1 > 0.001) hue = mixRgb(hue, AMBER[tone === "ink" ? "ink" : "glow"], g1 * smooth((g.p - AMBER_FROM) / AMBER_SPAN));
+          image = tinted(g, s, hue);
+        }
         c.globalAlpha = ink.hotA[g.tier] * warm * show;
-        c.drawImage(s.image, -s.side / 2, -s.side / 2, s.side, s.side);
-      }
+        c.drawImage(image, -s.side / 2, -s.side / 2, s.side, s.side);
+      } else tints.delete(g);
     }
 
     // Embers belong to the dark stage. Paper stays clean.
@@ -446,8 +537,15 @@ export function startDrift(canvas: HTMLCanvasElement): () => void {
         }
         const flicker = reduced ? 0.8 : 0.72 + 0.28 * Math.sin(clock * (0.5 + e.depth) + e.phase);
         const side = (6 + e.depth * 7) * (1 + warm * 0.35);
-        c.globalAlpha = clamp((0.2 + e.depth * 0.22 + warm * 0.3) * flicker * show);
+        const alpha = clamp((0.2 + e.depth * 0.22 + warm * 0.3) * flicker * show);
+        // Under the cursor the amber hands over to the local hue, and takes it back after.
+        const lit = clamp(e.heat * 1.5);
+        c.globalAlpha = alpha * (1 - lit);
         c.drawImage(spark, x - side / 2, y - side / 2, side, side);
+        if (lit > 0.01) {
+          c.globalAlpha = clamp(alpha * (1 + 0.35 * e.heat)) * lit;
+          c.drawImage(hueEmber(localHue(e.x, e.y)), x - side / 2, y - side / 2, side, side);
+        }
       }
     }
     c.globalAlpha = 1;
@@ -486,6 +584,7 @@ export function startDrift(canvas: HTMLCanvasElement): () => void {
       gather = gatherSpeed = calm = 0;
       box = null;
       for (const g of glyphs) g.heat = g.ox = g.oy = g.vx = g.vy = g.tilt = g.vt = g.p = g.trips = 0;
+      for (const e of embers) e.heat = e.p = e.trips = 0;
       canvas.dataset.gather = "0.00";
       place();
       draw();
@@ -548,6 +647,7 @@ export function startDrift(canvas: HTMLCanvasElement): () => void {
     cancelAnimationFrame(raf);
     clearTimeout(touchTimer);
     themes.disconnect();
+    forget();
     sizes.disconnect();
     offSignal();
     still.removeEventListener("change", motionChanged);

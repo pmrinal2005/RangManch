@@ -14,6 +14,7 @@ import { ACCEPTED_TYPES, MAX_PAGE_BYTES } from "@/lib/upload";
 import { Button, buttonStyle, cx, IconButton } from "../common/Button";
 import { ProjectSetup } from "../setup/ProjectSetup";
 import { AppLink } from "../shell/AppLink";
+import { ComposerBorder } from "./ComposerBorder";
 import { MicButton } from "./MicButton";
 import { Waveform } from "./Waveform";
 
@@ -135,19 +136,31 @@ export function Composer({ root }: { root: RefObject<HTMLDivElement | null> }) {
       <motion.div layoutId="composer" aria-hidden className="absolute inset-0 bg-surface-1 shadow-float" style={{ borderRadius: 24 }} />
       <Tabs.Root value={tab} onValueChange={choose} aria-label={S.composer.label} className="relative overflow-hidden rounded-stage border border-line bg-surface-1">
         <Tabs.List aria-label={S.composer.label} className="composer-tabs flex bg-black/35 px-2 pt-1.5">
-          {TABS.map(([id, name, Icon]) => (
+          {TABS.map(([id, name, Icon], i) => (
             <Tabs.Trigger
               key={id}
               value={id}
               disabled={busy}
               className={cx(
-                "group relative flex min-h-12 flex-1 items-center justify-center gap-2 rounded-t-card px-2 text-meta font-semibold text-text-2 transition-colors duration-150 hover:text-text focus-visible:-outline-offset-4 disabled:cursor-not-allowed disabled:opacity-60 md:gap-2.5 md:text-[18px]",
-                "data-[state=active]:bg-surface-1 data-[state=active]:text-text",
+                "group relative isolate flex min-h-12 flex-1 items-center justify-center gap-2 rounded-t-card px-2 text-meta font-semibold text-text-2 transition-colors duration-150 hover:text-text focus-visible:-outline-offset-4 disabled:cursor-not-allowed disabled:opacity-60 md:gap-2.5 md:text-[18px]",
+                "data-[state=active]:text-text",
                 // Little inverse corners, so the active tab flows into the body.
                 "before:pointer-events-none before:absolute before:-left-3 before:bottom-0 before:size-3 before:opacity-0 before:[background:radial-gradient(circle_at_0_0,transparent_12px,var(--surface-1)_12.5px)] data-[state=active]:before:opacity-100",
                 "after:pointer-events-none after:absolute after:-right-3 after:bottom-0 after:size-3 after:opacity-0 after:[background:radial-gradient(circle_at_100%_0,transparent_12px,var(--surface-1)_12.5px)] data-[state=active]:after:opacity-100",
+                // The end tabs run straight into the card's own edge, so they need no join there.
+                i === 0 && "before:hidden",
+                i === TABS.length - 1 && "after:hidden",
               )}
             >
+              {/* The selected tab's fill rises to the card's edge. It sits behind the label, so nothing moves. */}
+              <span
+                aria-hidden
+                className={cx(
+                  "pointer-events-none absolute -top-1.5 bottom-0 -z-10 hidden bg-surface-1 group-data-[state=active]:block",
+                  i === 0 ? "-left-2" : "left-0 rounded-tl-[15px]",
+                  i === TABS.length - 1 ? "-right-2" : "right-0 rounded-tr-[15px]",
+                )}
+              />
               <Icon strokeWidth={1.75} aria-hidden className="size-5 max-[350px]:hidden md:size-[22px]" />
               <span className="whitespace-nowrap">{name}</span>
             </Tabs.Trigger>
@@ -276,6 +289,7 @@ export function Composer({ root }: { root: RefObject<HTMLDivElement | null> }) {
           </Tabs.Content>
         </div>
       </Tabs.Root>
+      <ComposerBorder tab={TABS.findIndex(([id]) => id === tab)} listening={recording} levels={rec.levels} />
       {blocked && (
         <p className="sr-only" role="status">
           {exhausted ? <Clapperboard size={16} aria-hidden /> : <WifiOff size={16} aria-hidden />} {blocked}

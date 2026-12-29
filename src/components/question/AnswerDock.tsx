@@ -69,16 +69,17 @@ export function AnswerDock({ docked }: { docked?: boolean }) {
       exit={{ y: 80, opacity: 0 }}
       transition={{ type: "spring", stiffness: 320, damping: 28 }}
       className={cx(
-        "z-40 rounded-t-stage border border-line-strong bg-overlay p-4 text-text shadow-float max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:pb-[calc(16px+env(safe-area-inset-bottom))] md:rounded-[20px]",
+        "answer-dock z-40 rounded-t-stage border border-line-strong bg-overlay p-4 text-text shadow-float max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:pb-[calc(16px+env(safe-area-inset-bottom))] md:rounded-[20px]",
         docked ? "md:mt-3" : "md:absolute md:inset-x-2 md:bottom-2",
       )}
     >
       {coop && (
-        <p className="mb-2 text-center text-meta font-extrabold" style={{ color: PLAYER_COLORS[turn] }}>
+        <p className="dock-coop mb-2 text-center text-meta font-extrabold" style={{ color: PLAYER_COLORS[turn] }}>
           {coop.players[turn].name}&apos;s turn · {LANGUAGE_NAMES[coop.players[turn].lang].english}
         </p>
       )}
       {speak && (
+        <div className="dock-wave">
         <Waveform bars={24} height={40} mode={state === "recording" ? "live" : judging ? "flat" : "idle"} levels={rec.levels}>
           <MicButton
             state={phase === "answering" ? state : "processing"}
@@ -92,8 +93,9 @@ export function AnswerDock({ docked }: { docked?: boolean }) {
             }}
           />
         </Waveform>
+        </div>
       )}
-      <div role="status" className={cx("text-center text-body font-semibold", speak ? "mb-3 mt-3.5" : "mb-3")}>
+      <div role="status" className={cx("dock-status text-center text-body font-semibold", speak ? "mb-3 mt-3.5" : "mb-3")}>
         {heard ? (
           <>
             <span className="text-text-2">{S.question.youSaid}</span> {heard}
@@ -109,7 +111,7 @@ export function AnswerDock({ docked }: { docked?: boolean }) {
           </span>
         )}
       </div>
-      <div className="grid grid-cols-2 gap-2.5">
+      <div className="dock-choices grid grid-cols-2 gap-2.5">
         {choiceOrder.map((id) => {
           const picked = chosen === id;
           return (
@@ -135,7 +137,7 @@ export function AnswerDock({ docked }: { docked?: boolean }) {
           );
         })}
       </div>
-      <div className={cx("mt-2.5 grid gap-2.5", mode === "open" && "grid-cols-2")}>
+      <div className={cx("dock-extra mt-2.5 grid gap-2.5", mode === "open" && "grid-cols-2")}>
         <Button
           className="!min-h-11 !px-2"
           icon={<Sparkles size={16} aria-hidden />}
@@ -162,7 +164,7 @@ export function AnswerDock({ docked }: { docked?: boolean }) {
           </Button>
         )}
       </div>
-      {!twistable && <p className="mt-1.5 text-center text-tiny text-text-2">Spoken twists need a live story with a Sarvam key.</p>}
+      {!twistable && <p className="dock-note mt-1.5 text-center text-tiny text-text-2">Spoken twists need a live story with a Sarvam key.</p>}
       {doodled && (
         <p role="status" className="mt-1.5 text-center text-meta font-semibold">
           Your {doodled} is ready. Now choose what happens.

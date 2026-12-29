@@ -8,6 +8,8 @@ import { S } from "@/lib/strings";
 import { cx } from "../common/Button";
 import { SceneStill } from "./SmallCanvas";
 
+const THUMB = 42;
+
 /** Endings stay behind a curtain until the answer has been judged. */
 function Curtain() {
   return (
@@ -20,13 +22,15 @@ function Curtain() {
   );
 }
 
-export function Timeline() {
+/** `compact` keeps every thumbnail one short height, whatever the picture's shape. */
+export function Timeline({ compact }: { compact?: boolean }) {
   const { slots, slotScene, scenes, story, assetTick, phase, aspect, chapter, totalChapters, book, translating } = useApp();
   const known = phase === "ending" || phase === "done";
   // Endings only belong to the last chapter.
   const shown = chapter < totalChapters - 1 ? SLOTS.filter((s) => !s.startsWith("ending")) : SLOTS;
   const tall = aspect === "9:16";
   const shape = tall ? undefined : { aspectRatio: String(ratioOf(aspect)) };
+  const wideThumb = compact && ratioOf(aspect) >= 1 ? Math.round(THUMB * ratioOf(aspect)) : null;
   return (
     <div className="grid gap-2.5">
       {totalChapters > 1 && (
@@ -62,9 +66,9 @@ export function Timeline() {
         const words = hidden ? S.secret : S.slotState[status];
         const playing = status === "playing";
         return (
-          <motion.li key={slot} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04, duration: 0.26 }} className={cx("w-full", tall || ratioOf(aspect) < 1 ? "max-w-[68px]" : "max-w-[112px]")}>
+          <motion.li key={slot} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04, duration: 0.26 }} className={cx(compact ? "min-w-0" : "w-full", !compact && (tall || ratioOf(aspect) < 1 ? "max-w-[68px]" : "max-w-[112px]"))} style={compact ? { width: wideThumb ?? 56, flex: "0 1 auto" } : undefined}>
             <button type="button" disabled={!usable} onClick={() => engine.jump(slot)} aria-label={`${S.slots[slot]}: ${words}`} aria-current={playing ? "true" : undefined} title={words} className="group block w-full rounded-btn disabled:cursor-default">
-              <span style={shape} className={cx("relative block overflow-hidden", tall && "aspect-square", " rounded-btn border bg-surface-2 transition-transform duration-150", playing ? "border-focus ring-2 ring-focus" : "border-line-strong", usable && "group-hover:-translate-y-0.5")}>
+              <span style={compact && !wideThumb ? { width: THUMB, height: THUMB } : shape} className={cx("relative mx-auto block overflow-hidden", tall && !compact && "aspect-square", " rounded-btn border bg-surface-2 transition-transform duration-150", playing ? "border-focus ring-2 ring-focus" : "border-line-strong", usable && "group-hover:-translate-y-0.5")}>
                 {hidden ? (
                   <Curtain />
                 ) : scene && story && status !== "waiting" ? (

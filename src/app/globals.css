@@ -397,6 +397,443 @@
   opacity: 0.22;
 }
 
+/* ---------- safety drill: the rule carousel ---------- */
+
+/* One height for any number of rules, so the page below never moves. */
+.rule-strip {
+  height: clamp(210px, 34dvh, 280px);
+}
+
+/* ---------- safety drill: the one-screen workspace (.drill-fit is set by DrillScreen) ---------- */
+
+.drill-fit {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  max-width: 1600px;
+  overflow: hidden;
+  padding-bottom: 12px;
+}
+/* The header and the page title share one row. */
+.drill-fit .drill-top {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+}
+.drill-fit .drill-top > header {
+  display: contents;
+}
+.drill-fit .drill-top header > * {
+  order: 3;
+}
+.drill-fit .drill-top .drill-home {
+  order: 1;
+}
+.drill-fit .drill-top header > span.flex-1 {
+  display: none;
+}
+.drill-fit .drill-title {
+  order: 2;
+  flex: 1;
+  flex-wrap: nowrap;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+}
+.drill-fit .drill-title h1 {
+  font-size: 22px;
+  line-height: 28px;
+  white-space: nowrap;
+}
+.drill-fit .drill-title h1 + p {
+  display: none;
+}
+.drill-fit .drill-title > p {
+  overflow: hidden;
+  padding-block: 4px;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drill-fit .drill-grid {
+  flex: 1;
+  grid-template-columns: clamp(250px, 26vw, 340px) 24px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  row-gap: 8px;
+  width: 100%;
+  max-width: none;
+  min-height: 0;
+}
+.drill-fit .drill-grid > :first-child {
+  grid-area: 1 / 1;
+}
+.drill-fit .drill-grid > .drill-connector {
+  display: none;
+}
+.drill-fit .drill-grid > .drill-rules {
+  grid-area: 2 / 1;
+}
+.drill-fit .drill-grid > .drill-rules + .drill-connector {
+  display: grid;
+  grid-area: 1 / 2 / 3 / 3;
+  align-self: center;
+  padding: 0;
+}
+.drill-fit .drill-connector svg:first-child {
+  display: block;
+}
+.drill-fit .drill-connector svg:last-child {
+  display: none;
+}
+
+/* 02: the carousel takes what the card has left. */
+.drill-fit .drill-rules {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  min-height: 0;
+  padding: 12px;
+}
+.drill-fit .drill-rules > header {
+  margin-bottom: 6px;
+}
+.drill-fit .rules-body {
+  flex: 1;
+}
+.drill-fit .rules-body .rule-strip {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
+}
+
+/* A tall card reads like a card from a deck: larger words, the crop right under them. */
+@media (min-height: 800px) {
+  .drill-fit .rule-text {
+    font-size: 18px;
+    line-height: 27px;
+  }
+}
+
+/* 03: header rows, then the stage gets every remaining pixel. */
+.drill-fit .drill-grid > .drill-card {
+  display: grid;
+  grid-area: 1 / 3 / 3 / 4;
+  grid-template-areas:
+    "head title"
+    "pill step"
+    "stage stage"
+    "time time"
+    "queue queue";
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+  gap: 8px 12px;
+  align-self: stretch;
+  min-height: 0;
+  margin: 0;
+  padding: 10px 14px;
+}
+.drill-fit .drill-card > header {
+  grid-area: head;
+  margin: 0;
+}
+.drill-fit .drill-stage {
+  display: contents;
+}
+.drill-fit .ds-title {
+  grid-area: title;
+}
+.drill-fit .ds-step {
+  grid-area: step;
+  align-self: center;
+}
+.drill-fit .drill-card:not(:has(.ds-pill)) .ds-step {
+  grid-column: 1 / -1;
+}
+.drill-fit .ds-pill {
+  grid-area: pill;
+  padding-block: 3px;
+  white-space: nowrap;
+}
+.drill-fit .ds-time {
+  grid-area: time;
+}
+.drill-fit .ds-time > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px 16px;
+}
+.drill-fit .ds-time > div > ol {
+  width: auto;
+  max-width: 100%;
+}
+.drill-fit .ds-time button > span:last-child {
+  margin-top: 3px;
+  font-size: 11px;
+}
+
+/* Drawing progress stays one line, sideways, however big the cast is. */
+.drill-fit .ds-queue {
+  grid-area: queue;
+  min-width: 0;
+  padding-top: 6px;
+}
+.drill-fit .ds-queue section {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 40px;
+  min-width: 0;
+}
+.drill-fit .ds-queue h3 {
+  flex: none;
+  margin: 0;
+}
+.drill-fit .ds-queue ul {
+  display: flex;
+  flex: 1;
+  gap: 16px;
+  min-width: 0;
+  margin: 0;
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+.drill-fit .ds-queue li {
+  flex: none;
+  max-width: 280px;
+  min-height: 40px;
+}
+
+/* The stage and, when there is one, the question or ending card. */
+.drill-fit .stage-layer[data-full="false"] {
+  grid-area: stage;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) fit-content(70%);
+  align-items: stretch;
+  min-height: 0;
+}
+.drill-fit .stage-layer[data-full="false"] > .stage-slot {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  container-type: size;
+}
+/* Exact fit inside the slot, in every aspect ratio. */
+.drill-fit .stage-layer[data-full="false"] .stage-box {
+  width: min(100cqw, calc(100cqh * var(--ar, 0.5625)));
+}
+.drill-fit .stage-layer[data-full="false"] > .stage-cards {
+  max-width: 820px;
+  max-height: 100%;
+  min-height: 0;
+  overflow: hidden auto;
+  /* The cards slide in; no scrollbar should flash while they do. */
+  scrollbar-width: none;
+}
+.drill-fit .stage-layer[data-full="false"] .stage-cards > * {
+  margin-top: 8px;
+}
+
+/* Under the picture: low and wide. */
+.drill-fit .stage-layer[data-full="false"] .answer-dock {
+  display: grid;
+  grid-template-columns: 170px minmax(0, 1fr);
+  grid-auto-rows: min-content;
+  align-content: center;
+  column-gap: 14px;
+  padding: 10px 12px;
+}
+.drill-fit .stage-layer[data-full="false"] .answer-dock > * {
+  grid-column: 2;
+}
+.drill-fit .stage-layer[data-full="false"] .answer-dock:not(:has(.dock-wave)) > * {
+  grid-column: 1 / -1;
+}
+.drill-fit .stage-layer[data-full="false"] .answer-dock > .dock-coop,
+.drill-fit .stage-layer[data-full="false"] .answer-dock > .dock-note {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.drill-fit .stage-layer[data-full="false"] .answer-dock > .dock-wave {
+  grid-column: 1;
+  grid-row: span 3;
+  align-self: center;
+}
+.drill-fit .stage-layer[data-full="false"] .dock-status {
+  margin: 0 0 6px;
+}
+.drill-fit .stage-layer[data-full="false"] .dock-choices button {
+  min-height: 44px;
+  padding-block: 4px;
+}
+.drill-fit .stage-layer[data-full="false"] .dock-extra {
+  margin-top: 6px;
+}
+.drill-fit .stage-layer[data-full="false"] .dock-extra button {
+  min-height: 36px !important;
+}
+
+.drill-fit .stage-layer[data-full="false"] .ending-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  grid-template-areas:
+    "title wrap"
+    "sub wrap"
+    "rule rule"
+    "reel actions";
+  align-items: center;
+  column-gap: 12px;
+  padding: 10px 12px;
+}
+.drill-fit .end-title {
+  grid-area: title;
+}
+.drill-fit .end-sub {
+  grid-area: sub;
+}
+.drill-fit .stage-layer[data-full="false"] .end-rule {
+  grid-area: rule;
+  grid-template-columns: minmax(0, 200px) minmax(0, 1fr);
+  align-items: center;
+  max-height: 56px;
+  margin-top: 6px;
+  padding: 6px;
+  overflow-y: auto;
+}
+.drill-fit .stage-layer[data-full="false"] .end-wrap {
+  grid-area: wrap;
+  margin: 0;
+}
+.drill-fit .stage-layer[data-full="false"] .end-wrap button {
+  min-height: 46px !important;
+}
+.drill-fit .stage-layer[data-full="false"] .end-reel {
+  grid-area: reel;
+  margin-top: 6px;
+  min-height: 42px !important;
+}
+.drill-fit .stage-layer[data-full="false"] .end-actions {
+  display: flex;
+  flex-wrap: wrap;
+  grid-area: actions;
+  gap: 6px;
+  margin-top: 6px;
+}
+.drill-fit .stage-layer[data-full="false"] .end-actions button {
+  flex: 1 0 auto;
+  min-height: 42px !important;
+  padding-inline: 10px;
+}
+.drill-fit .stage-layer[data-full="false"] .end-actions svg {
+  display: none;
+}
+
+/* Tall pictures leave room at the side, so the card stands there, full size. */
+@media (min-width: 900px) {
+  .drill-fit .stage-layer[data-full="false"][data-shape="tall"][data-cards="true"] {
+    grid-template-columns: minmax(0, 1fr) clamp(260px, 30vw, 340px);
+    grid-template-rows: minmax(0, 1fr);
+    column-gap: 14px;
+  }
+  .drill-fit .stage-layer[data-full="false"][data-shape="tall"][data-cards="true"] > .stage-cards {
+    align-self: center;
+  }
+  .drill-fit .stage-layer[data-full="false"][data-shape="tall"][data-cards="true"] .stage-cards > * {
+    margin-top: 0;
+  }
+  .drill-fit .stage-layer[data-full="false"][data-shape="tall"] .answer-dock {
+    display: block;
+    padding: 12px;
+  }
+  .drill-fit .stage-layer[data-full="false"][data-shape="tall"] .ending-card {
+    display: block;
+    padding: 12px;
+  }
+  .drill-fit .stage-layer[data-full="false"][data-shape="tall"] .end-rule {
+    grid-template-columns: minmax(0, 1fr);
+    max-height: 110px;
+  }
+  .drill-fit .stage-layer[data-full="false"][data-shape="tall"] .end-wrap {
+    margin-top: 10px;
+  }
+}
+/* Squarish pictures do too, once the screen is wide enough for both. */
+@media (min-width: 1100px) {
+  .drill-fit .stage-layer[data-full="false"][data-shape="square"][data-cards="true"] {
+    grid-template-columns: minmax(0, 1fr) clamp(300px, 24vw, 340px);
+    grid-template-rows: minmax(0, 1fr);
+    column-gap: 14px;
+  }
+  .drill-fit .stage-layer[data-full="false"][data-shape="square"][data-cards="true"] > .stage-cards {
+    align-self: center;
+  }
+  .drill-fit .stage-layer[data-full="false"][data-shape="square"][data-cards="true"] .stage-cards > * {
+    margin-top: 0;
+  }
+  .drill-fit .stage-layer[data-full="false"][data-shape="square"] .answer-dock {
+    display: block;
+    padding: 12px;
+  }
+  .drill-fit .stage-layer[data-full="false"][data-shape="square"] .ending-card {
+    display: block;
+    padding: 12px;
+  }
+  .drill-fit .stage-layer[data-full="false"][data-shape="square"] .end-rule {
+    grid-template-columns: minmax(0, 1fr);
+    max-height: 110px;
+  }
+  .drill-fit .stage-layer[data-full="false"][data-shape="square"] .end-wrap {
+    margin-top: 10px;
+  }
+}
+
+/* Short laptop screens: a little less air. */
+@media (max-height: 760px) {
+  .drill-fit .drill-top {
+    min-height: 48px;
+  }
+  .drill-fit .drill-grid > .drill-card {
+    gap: 6px 12px;
+    padding-block: 8px;
+  }
+  /* A lower ending banner, so the picture keeps more of the height. */
+  .drill-fit .stage-layer[data-full="false"] .ending-card {
+    padding-block: 8px;
+  }
+  .drill-fit .end-title {
+    font-size: 18px;
+    line-height: 22px;
+  }
+  .drill-fit .end-sub {
+    font-size: 12px;
+    line-height: 15px;
+  }
+  .drill-fit .stage-layer[data-full="false"][data-shape="wide"] .end-wrap button {
+    flex-direction: row !important;
+    gap: 6px !important;
+    min-height: 36px !important;
+  }
+  .drill-fit .stage-layer[data-full="false"][data-shape="wide"] .end-rule {
+    max-height: 40px;
+    margin-top: 4px;
+    padding-block: 3px;
+  }
+  .drill-fit .stage-layer[data-full="false"][data-shape="wide"] .end-reel,
+  .drill-fit .stage-layer[data-full="false"][data-shape="wide"] .end-actions button {
+    min-height: 36px !important;
+    margin-top: 4px;
+  }
+  .drill-fit .stage-layer[data-full="false"][data-shape="wide"] .end-actions {
+    margin-top: 0;
+  }
+}
+
 /* ---------- small loops ---------- */
 
 @keyframes breathe {

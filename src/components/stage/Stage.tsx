@@ -143,14 +143,15 @@ function useFullscreen(node: HTMLElement | null) {
 }
 
 /** The stage: picture, curtain, controls, question and ending. The story page and the drill share it. */
-export function Stage({ onSource, onFresh }: { onSource?: () => void; onFresh?: () => void }) {
+export function Stage({ onSource, onFresh, fit = false }: { onSource?: () => void; onFresh?: () => void; /** Size from the space around it (the one-screen drill). */ fit?: boolean }) {
   const { phase, story, said, needsTap, error, brief, launch, paused, aspect } = useApp();
   // Square and wide pictures are short: the cards go underneath instead of over them.
-  const docked = isWide(aspect);
+  // In the one-screen drill they never cover the picture, whatever its shape.
+  const docked = fit || isWide(aspect);
   const cards = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (docked && (phase === "answering" || phase === "done")) cards.current?.scrollIntoView({ block: "nearest", behavior: engine.reduced ? "auto" : "smooth" });
-  }, [docked, phase]);
+    if (!fit && docked && (phase === "answering" || phase === "done")) cards.current?.scrollIntoView({ block: "nearest", behavior: engine.reduced ? "auto" : "smooth" });
+  }, [fit, docked, phase]);
   const [layer, setLayer] = useState<HTMLElement | null>(null);
   // Co-op: answering waits until the next player says they have the mic.
   const { coop, chapter, curtain } = useApp();
@@ -197,7 +198,14 @@ export function Stage({ onSource, onFresh }: { onSource?: () => void; onFresh?: 
   const controls = ["playing", "question", "ending"].includes(phase) && !error && !needsTap;
   return (
     <LayerRoot.Provider value={full ? layer : null}>
-      <div ref={setLayer} className={cx("grid w-full place-items-center", full && "fixed inset-0 z-40 bg-bg", full && docked && "content-center overflow-y-auto")}>
+      <div
+        ref={setLayer}
+        data-full={full}
+        data-shape={ratioOf(aspect) >= 1.5 ? "wide" : ratioOf(aspect) >= 1 ? "square" : "tall"}
+        data-cards={!error && !handOff && (phase === "answering" || phase === "judging" || phase === "done")}
+        className={cx("stage-layer grid w-full place-items-center", full && "fixed inset-0 z-40 bg-bg", full && docked && "content-center overflow-y-auto")}
+      >
+        <div className="stage-slot contents">
         <div className="stage-box relative isolate z-10" data-full={full} data-cards={docked && (phase === "answering" || phase === "judging" || phase === "done")} style={{ "--ar": ratioOf(aspect) } as CSSProperties}>
           <div aria-hidden className="stage-glow pointer-events-none absolute -inset-x-1/3 -inset-y-10 -z-10" style={{ background: `radial-gradient(closest-side, ${glow}, transparent)` }} />
           <motion.div layoutId={launch ?? undefined} transition={{ duration: 0.6, ease: EASE }} aria-hidden className="absolute inset-0 bg-[#1a141f] shadow-float" style={{ borderRadius: 24 }} />
@@ -234,8 +242,9 @@ export function Stage({ onSource, onFresh }: { onSource?: () => void; onFresh?: 
             {said ? `${said.who ? `${said.who}: ` : ""}${said.text}` : (brief?.title ?? "")}
           </p>
         </div>
+        </div>
         {docked && (
-          <div ref={cards} className="relative z-20 w-full max-w-[560px]">
+          <div ref={cards} className="stage-cards relative z-20 w-full max-w-[560px]">
             <AnimatePresence>{(phase === "answering" || phase === "judging") && !error && !handOff && <AnswerDock key="dock" docked />}</AnimatePresence>
             {phase === "done" && !error && <EndingCard onFresh={onFresh} docked />}
           </div>

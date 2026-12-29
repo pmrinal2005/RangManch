@@ -2,7 +2,7 @@
 export function Connector({ lit }: { lit: boolean }) {
   const colour = lit ? "var(--focus)" : "var(--line-strong)";
   return (
-    <div aria-hidden className="grid place-items-center min-[1100px]:self-start min-[1100px]:pt-7">
+    <div aria-hidden className="drill-connector grid place-items-center min-[1100px]:self-start min-[1100px]:pt-7">
       <svg viewBox="0 0 40 12" className="hidden h-3 w-full min-[1100px]:block" fill="none">
         <path d="M4 6h32" stroke={colour} strokeWidth="1.5" />
         <circle cx="5" cy="6" r="3.5" fill={colour} />

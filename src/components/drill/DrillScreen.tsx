@@ -21,11 +21,15 @@ import { Connector } from "./Connectors";
 import { InlineRename } from "../common/Rename";
 import { ProjectSetup } from "../setup/ProjectSetup";
 import { ScreenSwitcher } from "../setup/ScreenSwitcher";
-import { isWide } from "@/lib/format";
 import { useDocumentTitle } from "@/lib/hooks/useDocumentTitle";
+import { useMedia } from "@/lib/hooks/useMedia";
+import { PageStrip } from "./PageStrip";
 import { RuleCards } from "./RuleCards";
 import { SourceDrawer } from "./SourceDrawer";
 import { UploadCard, type PagePreview } from "./UploadCard";
+
+/** Room for the whole drill on one screen. Smaller screens stack and scroll. */
+const FIT_QUERY = "(min-width: 900px) and (min-height: 600px)";
 
 function NumberedCard({ n, title, aside, ref, className, children }: { className?: string; n: string; title: string; aside?: ReactNode; ref?: Ref<HTMLElement>; children: ReactNode }) {
   return (
@@ -42,7 +46,7 @@ function NumberedCard({ n, title, aside, ref, className, children }: { className
 
 /** Three steps on paper: the page, the rules, the drill. Nothing here is ever saved. */
 export default function DrillScreen() {
-  const { exhausted, online, phase, sampleServer, aspect, projectName, brief } = useApp();
+  const { exhausted, online, phase, sampleServer, projectName, brief } = useApp();
   const [setting, setSetting] = useState(false);
   const running = phase !== "home";
   useDocumentTitle(running ? projectName : null);
@@ -142,17 +146,23 @@ export default function DrillScreen() {
   const make = () => {
     if (extraction) setSetting(true);
   };
-  // The stage makes its card taller, so bring it into view once it is there.
+  // With room for it, a running drill is one screen: nothing below the fold.
+  const roomy = useMedia(FIT_QUERY);
+  const fit = running && roomy;
+  // One screen: start at its top. Stacked: bring the stage into view once it is there.
   useEffect(() => {
-    if (running) stage.current?.scrollIntoView({ block: "start", behavior: engine.reduced ? "auto" : "smooth" });
-  }, [running]);
+    if (!running) return;
+    if (window.matchMedia(FIT_QUERY).matches) window.scrollTo({ top: 0 });
+    else stage.current?.scrollIntoView({ block: "start", behavior: engine.reduced ? "auto" : "smooth" });
+  }, [running, roomy]);
   const lit = active ?? rule?.id ?? null;
 
   return (
-    <div className="mx-auto w-full max-w-[1320px] px-4 pb-10 md:px-6">
+    <div className={cx("drill-page mx-auto w-full max-w-[1320px] px-4 pb-10 md:px-6", fit && "drill-fit")}>
+      <div className="drill-top">
       <header className="flex min-h-14 items-center gap-1 pt-[env(safe-area-inset-top)]">
         <MenuButton className="-ml-2" />
-        <AppLink href="/" className="press -ml-1 flex h-11 items-center gap-1 rounded-btn pl-1.5 pr-3 text-body font-semibold text-text-2 hover:bg-surface-2 hover:text-text md:-ml-2">
+        <AppLink href="/" className="drill-home press -ml-1 flex h-11 items-center gap-1 rounded-btn pl-1.5 pr-3 text-body font-semibold text-text-2 hover:bg-surface-2 hover:text-text md:-ml-2">
           <ChevronLeft size={20} strokeWidth={1.75} aria-hidden />
           {S.nav.home}
         </AppLink>
@@ -160,49 +170,54 @@ export default function DrillScreen() {
         <StatePill />
         <ThemeToggle />
       </header>
-      <div className="mb-6 mt-2 flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+      <div className="drill-title mb-6 mt-2 flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
         <div>
           <h1 className="text-[34px] font-extrabold leading-10 tracking-[-0.02em]">{S.drill.title}</h1>
           <p className="mt-1 text-body text-text-2">{S.drill.sub}</p>
         </div>
         <p className="rounded-btn border border-line-strong bg-surface-1 px-3.5 py-2 text-body font-bold">{S.drill.label}</p>
       </div>
-      <div className="grid grid-cols-1 max-[1099px]:mx-auto max-[1099px]:max-w-[560px] min-[1100px]:grid-cols-[minmax(0,1fr)_40px_minmax(0,1fr)_40px_minmax(0,1.12fr)]">
-        <NumberedCard ref={top} n="01" title={S.drill.one}>
-          <UploadCard reading={reading} preview={preview} extraction={extraction} active={lit} problem={problem} blocked={blocked} language={pageLang} onLanguage={setPageLang} onFile={onFile} onSample={onSample} onRemove={clear} />
-        </NumberedCard>
+      </div>
+      <div className="drill-grid grid grid-cols-1 max-[1099px]:mx-auto max-[1099px]:max-w-[560px] min-[1100px]:grid-cols-[minmax(0,1fr)_40px_minmax(0,1fr)_40px_minmax(0,1.12fr)]">
+        {running && extraction ? (
+          <PageStrip ref={top} extraction={extraction} preview={preview} active={lit} blocked={blocked} onFile={onFile} onRemove={clear} />
+        ) : (
+          <NumberedCard ref={top} n="01" title={S.drill.one}>
+            <UploadCard reading={reading} preview={preview} extraction={extraction} active={lit} problem={problem} blocked={blocked} language={pageLang} onLanguage={setPageLang} onFile={onFile} onSample={onSample} onRemove={clear} />
+          </NumberedCard>
+        )}
         <Connector lit={Boolean(extraction)} />
-        <NumberedCard n="02" title={S.drill.two}>
+        <NumberedCard n="02" title={S.drill.two} className="drill-rules">
           <RuleCards extraction={extraction} image={image} reading={reading} active={lit} playing={rule?.id ?? null} making={running || Boolean(blocked)} onActive={setActive} onMake={make} onAnother={clear} />
         </NumberedCard>
         <Connector lit={running} />
-        <NumberedCard ref={stage} n="03" title={S.drill.three} className={running && isWide(aspect) ? "min-[1100px]:col-span-5 min-[1100px]:mt-6" : undefined}>
+        <NumberedCard ref={stage} n="03" title={S.drill.three} className={running ? "drill-card min-[1100px]:col-span-5 min-[1100px]:mt-4" : undefined}>
           {running ? (
             <div className="drill-stage grid justify-items-center gap-3.5">
-              <div className="flex w-full items-center gap-2">
+              <div className="ds-title flex w-full min-w-0 items-center gap-2">
                 <InlineRename value={projectName ?? brief?.title ?? ""} onSave={(n) => engine.rename(n)} className="flex-1">
                   <p className="min-w-0 truncate text-body font-bold">{projectName ?? brief?.title ?? S.drill.title}</p>
                 </InlineRename>
                 <ScreenSwitcher />
               </div>
-              <div className="w-full">
+              <div className="ds-step w-full">
                 <Stepper compact />
               </div>
               {rule && extraction && (
-                <p data-testid="drill-now" className="w-full rounded-btn border border-line bg-surface-2 px-3 py-2 text-center text-meta font-bold">
+                <p data-testid="drill-now" className="ds-pill w-full rounded-btn border border-line bg-surface-2 px-3 py-2 text-center text-meta font-bold">
                   Rule {extraction.rules.findIndex((r) => r.id === rule.id) + 1} of {extraction.rules.length}
                 </p>
               )}
-              <Stage onSource={src.show} onFresh={clear} />
-              <div className={cx("w-full transition-opacity duration-300", isAsking(phase) && "opacity-30 focus-within:opacity-100 hover:opacity-100")}>
-                <Timeline />
+              <Stage onSource={src.show} onFresh={clear} fit={fit} />
+              <div className={cx("ds-time w-full transition-opacity duration-300", isAsking(phase) && "opacity-30 focus-within:opacity-100 hover:opacity-100")}>
+                <Timeline compact={fit} />
               </div>
-              <div className="w-full border-t border-line pt-3.5">
+              <div className="ds-queue w-full border-t border-line pt-3.5">
                 <DrawingQueue compact />
               </div>
             </div>
           ) : (
-            <div className="mx-auto grid aspect-[9/16] w-full max-w-[300px] place-items-center rounded-stage border-2 border-dashed border-line-strong bg-surface-2 p-6 text-center">
+            <div className="mx-auto grid aspect-[9/16] w-full max-w-[clamp(180px,calc((100dvh-300px)*0.5625),300px)] place-items-center rounded-stage border-2 border-dashed border-line-strong bg-surface-2 p-6 text-center">
               <p className="text-body text-text-2">{S.drill.waitingStage}</p>
             </div>
           )}

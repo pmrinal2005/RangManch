@@ -39,19 +39,26 @@ export function PageView({ extraction, image, active, className }: { extraction:
   );
 }
 
-/** Only the part of the page inside one box. */
-export function PageCrop({ extraction, image, box }: { extraction: Extraction; image?: string | null; box: PageBox }) {
-  // Without the real picture, a crop of a read page would only be the extracted
-  // text again, cut to a box it was never set in. The sample page is its text.
-  if (!image && !extraction.sample) return null;
+/** The box with a little margin, and the width over height of that cut. */
+function cut(extraction: Extraction, box: PageBox) {
   const pad = 0.012;
   const x = Math.max(0, box[0] - pad);
   const y = Math.max(0, box[1] - pad);
   const w = Math.min(1 - x, box[2] + pad * 2);
   const h = Math.min(1 - y, box[3] + pad * 2);
+  return { x, y, w, h, ratio: (w / h) * extraction.page.aspect };
+}
+export const cropRatio = (extraction: Extraction, box: PageBox) => cut(extraction, box).ratio;
+
+/** Only the part of the page inside one box. */
+export function PageCrop({ extraction, image, box }: { extraction: Extraction; image?: string | null; box: PageBox }) {
+  // Without the real picture, a crop of a read page would only be the extracted
+  // text again, cut to a box it was never set in. The sample page is its text.
+  if (!image && !extraction.sample) return null;
+  const { x, y, w, h, ratio } = cut(extraction, box);
   return (
     <span aria-hidden className="page-sheet block w-full overflow-hidden rounded-chip border border-line-strong bg-white">
-      <span className="relative block w-full overflow-hidden" style={{ aspectRatio: (w / h) * extraction.page.aspect }}>
+      <span className="relative block w-full overflow-hidden" style={{ aspectRatio: ratio }}>
         <span className="absolute block" style={{ width: `${100 / w}%`, left: `${(-x / w) * 100}%`, top: `${(-y / h) * 100}%` }}>
           <PageView extraction={extraction} image={image} />
         </span>

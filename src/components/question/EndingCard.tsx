@@ -26,9 +26,9 @@ export function EndingCard({ onFresh, docked }: { onFresh?: () => void; docked?:
       initial={{ opacity: 0, y: 40 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ type: "spring", stiffness: 320, damping: 28, delay: 0.5 }}
-      className={cx("z-30 rounded-[20px] border border-line-strong bg-overlay p-4 text-text shadow-float", docked ? "mt-3" : "absolute inset-x-2 bottom-2 max-h-[calc(100%-16px)] overflow-y-auto")}
+      className={cx("ending-card z-30 rounded-[20px] border border-line-strong bg-overlay p-4 text-text shadow-float", docked ? "mt-3" : "absolute inset-x-2 bottom-2 max-h-[calc(100%-16px)] overflow-y-auto")}
     >
-      <h2 className="flex items-center gap-2.5 text-[22px] font-extrabold leading-7">
+      <h2 className="end-title flex items-center gap-2.5 text-[22px] font-extrabold leading-7">
         <svg viewBox="0 0 24 24" className="size-6 shrink-0" aria-hidden>
           <circle cx="12" cy="12" r="11" fill={story?.palette.secondary ?? "#F5B942"} />
           <path d={safe ? "M7 13.5q5 5 10 0" : "M8 15.5h8"} fill="none" stroke="#241A2B" strokeWidth="2" strokeLinecap="round" />
@@ -37,18 +37,18 @@ export function EndingCard({ onFresh, docked }: { onFresh?: () => void; docked?:
         </svg>
         {title}
       </h2>
-      <p className="mt-0.5 text-body text-text-2">{safe ? S.ending.safeText : checkRule ? S.ending.drillUnsafeText : S.ending.unsafeText}</p>
+      <p className="end-sub mt-0.5 text-body text-text-2">{safe ? S.ending.safeText : checkRule ? S.ending.drillUnsafeText : S.ending.unsafeText}</p>
       {rule && source && (
-        <div className="mt-3 grid gap-2 rounded-btn bg-surface-2 p-2.5">
+        <div className="end-rule mt-3 grid gap-2 rounded-btn bg-surface-2 p-2.5">
           <PageCrop extraction={source} box={rule.box} />
           <p lang="en" className="text-meta font-bold">
             {rule.text}
           </p>
         </div>
       )}
-      <WrapActions className="mt-3" />
-      <ReelButton className="mt-2" />
-      <div className="mt-2 grid grid-cols-2 gap-2">
+      <WrapActions className="end-wrap mt-3" />
+      <ReelButton className="end-reel mt-2" />
+      <div className="end-actions mt-2 grid grid-cols-2 gap-2">
         <Button look="primary" icon={<Mic {...icon} strokeWidth={2} />} onClick={onFresh ?? newStory} className="col-span-2">
           {onFresh ? S.ending.freshDrill : S.ending.fresh}
         </Button>

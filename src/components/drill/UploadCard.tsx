@@ -69,7 +69,10 @@ export function UploadCard({
     return (
       <>
         {extraction && !reading ? (
-          <PageView extraction={extraction} image={extraction.sample ? null : preview?.url} active={active} className="rounded-btn border border-line-strong" />
+          // A tall page is narrowed so the buttons under it stay on screen.
+          <div className="mx-auto w-full" style={{ maxWidth: `max(220px, calc((100dvh - 360px) * ${extraction.page.aspect}))` }}>
+            <PageView extraction={extraction} image={extraction.sample ? null : preview?.url} active={active} className="rounded-btn border border-line-strong" />
+          </div>
         ) : (
           <div role="status" className="page-sheet relative grid aspect-[0.74] w-full place-items-center overflow-hidden rounded-btn border border-line-strong bg-white text-[#17131f]">
             {preview?.url ? (

@@ -10,6 +10,7 @@ import { S } from "@/lib/strings";
 import { ACCEPTED_TYPES, MAX_PAGE_BYTES } from "@/lib/upload";
 import { cx } from "../common/style";
 import { AppLink } from "../shell/AppLink";
+import { ThemeToggle } from "../shell/ThemeToggle";
 import { MenuButton, StatePill } from "../shell/TopNav";
 import { DrawingQueue } from "../stage/DrawingQueue";
 import { Stage } from "../stage/Stage";
@@ -157,6 +158,7 @@ export default function DrillScreen() {
         </AppLink>
         <span className="flex-1" />
         <StatePill />
+        <ThemeToggle />
       </header>
       <div className="mb-6 mt-2 flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
         <div>
@@ -186,6 +188,11 @@ export default function DrillScreen() {
               <div className="w-full">
                 <Stepper compact />
               </div>
+              {rule && extraction && (
+                <p data-testid="drill-now" className="w-full rounded-btn border border-line bg-surface-2 px-3 py-2 text-center text-meta font-bold">
+                  Rule {extraction.rules.findIndex((r) => r.id === rule.id) + 1} of {extraction.rules.length}
+                </p>
+              )}
               <Stage onSource={src.show} onFresh={clear} />
               <div className={cx("w-full transition-opacity duration-300", isAsking(phase) && "opacity-30 focus-within:opacity-100 hover:opacity-100")}>
                 <Timeline />

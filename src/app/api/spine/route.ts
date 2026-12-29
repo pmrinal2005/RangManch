@@ -4,7 +4,7 @@ import { LangSchema } from "@/lib/contracts";
 import { POST as sample } from "@/server/sample/spine";
 import { Invalid, jsonBody, route } from "@/server/route";
 import { getSession, patchSession, reserveStory } from "@/server/store";
-import { checkAgainstSource, checkPlanAgainstSource, makeSpine, stringsIn, toStory, type Session } from "@/server/story";
+import { checkPlanAgainstSource, makeSpine, stringsIn, toStory, type Session } from "@/server/story";
 
 export const maxDuration = 60;
 const Body = z.object({ storyId: z.string().max(60), language: LangSchema.nullable(), ruleIds: z.array(z.string()).max(12).optional(), aspect: z.enum(ASPECT_IDS).optional() });
@@ -26,10 +26,7 @@ export function POST(req: Request) {
         await reserveStory(r, key.own);
       }
       const spine = await makeSpine(key, session);
-      if (session.mode === "drill") {
-        await checkAgainstSource(key, session, [spine.scene1]);
-        await checkPlanAgainstSource(key, session, spine);
-      }
+      if (session.mode === "drill") await checkPlanAgainstSource(key, session, spine);
       session.spine = spine;
       await patchSession(storyId, { spine, extraction: session.extraction });
     }

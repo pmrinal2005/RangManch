@@ -74,9 +74,16 @@ export async function readPage(key: Key, file: Blob, id: string, language?: stri
 
   const consequences: Record<string, string> = {};
   const stated: { text: string; box: PageBox; style: "body" }[] = [];
+  // A watermark or a ruled table can make the reader report one row twice.
+  const seen = new Set<string>();
+  const repeated = (text: string) => {
+    const k = text.toLowerCase().replace(/[\s\p{P}]+/gu, "");
+    return seen.has(k) || !seen.add(k);
+  };
   const rules = (out.result?.rules ?? [])
     .map((r, i) => ({ r, source: out.annotations?.rules?.[i]?.text, after: out.annotations?.rules?.[i]?.consequence }))
     .filter(({ r, source }) => r.text?.trim() && (source?.sources?.[0]?.page_num ?? 1) === 1)
+    .filter(({ r }) => !repeated(r.text!))
     .slice(0, 12)
     .map(({ r, source, after }, i) => {
       const ruleId = `rule-${i + 1}`;

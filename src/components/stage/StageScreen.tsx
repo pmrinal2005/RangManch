@@ -55,9 +55,11 @@ function Details({ onJump }: { onJump?: () => void }) {
 
 /** The rule behind the scene on stage. Drills only. */
 export function useSceneRule() {
-  const { mode, source, scenes, slotScene, slot, phase } = useApp();
+  const { mode, source, scenes, slotScene, slot, phase, activeLine } = useApp();
   if (mode !== "drill" || !source || phase === "home") return undefined;
-  const id = scenes[slotScene[slot] ?? ""]?.sourcePath;
+  const scene = scenes[slotScene[slot] ?? ""];
+  // A scene can read several rules: follow the line being spoken.
+  const id = scene?.lines.find((l) => l.id === activeLine)?.sourcePath ?? scene?.sourcePath;
   return source.rules.find((r) => r.id === id);
 }
 

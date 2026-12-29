@@ -15,12 +15,16 @@ const listeners = new Set<() => void>();
 
 export const getMode = (): Mode => (typeof document !== "undefined" && document.documentElement.dataset.mode === "light" ? "light" : "dark");
 
-/** Paints the chosen mode. The drill keeps its own paper theme in both modes. */
+/** The drill's Light Mode page is a cooler "paper" white; its browser bar matches. */
+const DRILL_PAPER = "#F6F5F2";
+
+/** Paints the chosen mode. In Light Mode the drill keeps its paper theme; in Dark Mode it joins the Night Stage. */
 export function applyTheme(path: string) {
   const drill = path.startsWith("/drill");
   const mode = getMode();
-  document.documentElement.dataset.theme = drill ? "paper" : mode === "light" ? "storybook" : "stage";
-  if (!drill) document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute("content", THEME_BG[mode]));
+  document.documentElement.dataset.theme = mode === "dark" ? "stage" : drill ? "paper" : "storybook";
+  const bar = drill && mode === "light" ? DRILL_PAPER : THEME_BG[mode];
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute("content", bar));
 }
 
 /** Records the choice (the icon turns at once). `applyTheme` repaints when the wave is ready. */

@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* Night Stage (default) and Storybook Morning (light). "paper" is the drill workspace in both. */
+/* Night Stage (default) and Storybook Morning (light). "paper" is the drill workspace in Light Mode; in Dark Mode it uses the stage. */
 
 :root,
 [data-theme="stage"] {
@@ -379,6 +379,19 @@
 }
 [data-theme="paper"] .stage-glow {
   display: none;
+}
+
+/* The drill's page sheet in Dark Mode: a text page takes the night surface, a photo of a page is only dimmed. */
+/* The glow behind the stage is wider than the picture; inside the drill it stays within its card. */
+.card:has(> .drill-stage) {
+  overflow: clip;
+}
+[data-theme="stage"] .page-sheet {
+  background-color: var(--surface-2);
+  color: var(--text);
+}
+[data-theme="stage"] .page-sheet img {
+  filter: brightness(0.86);
 }
 [data-theme="storybook"] .stage-glow {
   opacity: 0.22;

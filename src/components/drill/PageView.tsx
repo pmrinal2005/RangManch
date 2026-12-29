@@ -11,7 +11,7 @@ const place = (b: PageBox) => ({ left: `${b[0] * 100}%`, top: `${b[1] * 100}%`, 
 export function PageView({ extraction, image, active, className }: { extraction: Extraction; image?: string | null; active?: string | null; className?: string }) {
   const { page, rules } = extraction;
   return (
-    <div lang="en" className={cx("relative block w-full overflow-hidden bg-white text-[#17131f]", className)} style={{ aspectRatio: page.aspect, containerType: "inline-size" }}>
+    <div lang="en" className={cx("page-sheet relative block w-full overflow-hidden bg-white text-[#17131f]", className)} style={{ aspectRatio: page.aspect, containerType: "inline-size" }}>
       {image ? (
         // The file stays on the device as an object URL, so next/image has nothing to optimise.
         // eslint-disable-next-line @next/next/no-img-element
@@ -50,7 +50,7 @@ export function PageCrop({ extraction, image, box }: { extraction: Extraction; i
   const w = Math.min(1 - x, box[2] + pad * 2);
   const h = Math.min(1 - y, box[3] + pad * 2);
   return (
-    <span aria-hidden className="block w-full overflow-hidden rounded-chip border border-line-strong bg-white">
+    <span aria-hidden className="page-sheet block w-full overflow-hidden rounded-chip border border-line-strong bg-white">
       <span className="relative block w-full overflow-hidden" style={{ aspectRatio: (w / h) * extraction.page.aspect }}>
         <span className="absolute block" style={{ width: `${100 / w}%`, left: `${(-x / w) * 100}%`, top: `${(-y / h) * 100}%` }}>
           <PageView extraction={extraction} image={image} />

@@ -107,6 +107,8 @@ export const LineSchema = z.object({
   who: Id, // an entity id, or "narrator"
   text: z.string().min(1).max(240),
   emotion: EmotionSchema.default("neutral"),
+  /** Drill only: the rule this line reads out. */
+  sourcePath: Id.optional(),
 });
 export type Line = z.infer<typeof LineSchema>;
 
@@ -149,7 +151,7 @@ export const SceneSchema = z.object({
   backdrop: BackdropSchema,
   place: z.array(PlacementSchema).max(12),
   focus: Id.optional(),
-  lines: z.array(LineSchema).max(6),
+  lines: z.array(LineSchema).max(12),
   /** Drill only: which extracted rule this scene comes from. */
   sourcePath: Id.optional(),
   /** Drill only: the page gives no consequence, so we do not invent one. */

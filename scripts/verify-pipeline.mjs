@@ -128,13 +128,14 @@ try {
   check("scenes 2-3 and endings are written from the verbatim rules", drillChats.length === 2 && drillChats.every((e) => e.json.messages[1].content.includes(RULES[1].text)));
   check("each scene links to its own rule", d1.sourcePath === "rule-1" && d2.sourcePath === "rule-2", `${d1.sourcePath} ${d2.sourcePath}`);
   check("an invented hazard is replaced by the rule itself", !lines(d2).join(" ").includes("INVENTED"), lines(d2).join(" "));
+  check("narration is the rules themselves: each read once, word for word, in order", lines(d1).join(" ") === RULES[0].text && lines(d2).join(" ") === RULES[1].text && d2.lines.every((l) => l.sourcePath === "rule-2"), `${lines(d1)} | ${lines(d2)}`);
   await post("answer", formOf({ storyId: x.id, audio: clip("MOCK-UNSAFE step over") }));
   const judged = sent("/v2/systemone").filter((e) => e.json.questions.branch).at(-1).json.state;
   check("the drill answer is judged against the page's words", judged.ruleEn.includes(RULES[1].text), judged.ruleEn);
   const u1 = await d("ending-1", { verdict: "unsafe" });
   const u2 = await d("ending-2", { verdict: "unsafe" });
   const said = [...lines(u1), ...lines(u2)].join(" ");
-  check("no consequence stated: 'Stop, check the rule.' and the whole rule, nothing invented", lines(u1)[0] === "Stop, check the rule." && said === `Stop, check the rule. ${RULES[1].text}` && u1.noConsequence, said);
+  check("no consequence stated: 'Stop, check the rule.' and the whole rule, nothing invented", lines(u1)[0] === "Stop, check the rule." && said === `Stop, check the rule. Remember: ${RULES[1].text} Read it once more on the page, then try again.` && u1.noConsequence, said);
 
   console.log("\n# Longer stories: a choice writes the next chapter");
   ip = "10.1.1.9";

@@ -16,7 +16,7 @@ import { patchSession, reserveCredits } from "./store";
 import {
   askedRule,
   base,
-  checkAgainstSource,
+  drillEndings,
   checkScene,
   EntityPlan,
   generate,
@@ -177,14 +177,14 @@ export async function writeTwist(key: Key, id: string, session: Session, opts: {
 
   const scenes: Semantic[] = structuredClone(written.scenes);
   if (drill) {
-    const asked = askedRule(session, q.sourcePath);
-    if (asked && judged.verdict === "unsafe") for (const s of scenes) s.sourcePath = asked.id;
-    await checkAgainstSource(key, session, scenes);
+    // Drills are one chapter long, so a twist only ever writes the two ending scenes. Their words come from the page.
+    const verdict = judged.verdict === "unsafe" ? "unsafe" : "safe";
+    drillEndings(session, { safe: verdict === "safe" ? scenes : [], unsafe: verdict === "unsafe" ? scenes : [] }, askedRule(session, q.sourcePath)?.id ?? "");
   }
   const first = scenes[0];
   const said = drill ? (twist ? WORDS[story].chose(twist) : "") : doodle ? WORDS[story].drawn(doodle.nameLocal) : "";
   if (doodle && !first.actors.some((a) => a.id === doodle.id)) first.actors.push({ id: doodle.id, action: "idle", mood: "happy" });
-  if (said) first.lines = [{ speakerId: "narrator", text: said.slice(0, 220) }, ...first.lines].slice(0, 4);
+  if (said) first.lines = [{ speakerId: "narrator", text: said.slice(0, 220) }, ...first.lines].slice(0, drill ? 12 : 4);
 
   const entities = written.entities.map((e) => {
     const nameLocal = story === "en" ? e.nameEn.charAt(0).toUpperCase() + e.nameEn.slice(1) : e.nameLocal;

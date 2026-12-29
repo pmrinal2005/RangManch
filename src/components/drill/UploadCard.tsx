@@ -71,7 +71,7 @@ export function UploadCard({
         {extraction && !reading ? (
           <PageView extraction={extraction} image={extraction.sample ? null : preview?.url} active={active} className="rounded-btn border border-line-strong" />
         ) : (
-          <div role="status" className="relative grid aspect-[0.74] w-full place-items-center overflow-hidden rounded-btn border border-line-strong bg-white text-[#17131f]">
+          <div role="status" className="page-sheet relative grid aspect-[0.74] w-full place-items-center overflow-hidden rounded-btn border border-line-strong bg-white text-[#17131f]">
             {preview?.url ? (
               // The file stays on the device as an object URL, so next/image has nothing to optimise.
               // eslint-disable-next-line @next/next/no-img-element
@@ -83,7 +83,7 @@ export function UploadCard({
               </span>
             )}
             <span aria-hidden className="scan absolute inset-x-0 top-0 h-[16%] bg-linear-to-b from-transparent via-[#5a3fe0]/35 to-transparent" />
-            <span className="absolute bottom-3 inline-flex min-h-9 items-center rounded-full bg-[#17131f] px-4 text-meta font-semibold text-white">{S.drill.reading}</span>
+            <span className="absolute bottom-3 inline-flex min-h-9 items-center rounded-full bg-primary px-4 text-meta font-semibold text-primary-ink">{S.drill.reading}</span>
           </div>
         )}
         {extraction?.sample && !reading && (

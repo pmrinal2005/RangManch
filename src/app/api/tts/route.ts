@@ -6,6 +6,7 @@ import { LangSchema } from "@/lib/contracts";
 import { POST as sample } from "@/server/sample/tts";
 import { Invalid, jsonBody, route } from "@/server/route";
 import { keyFrom, speak, TTS_MODEL } from "@/server/sarvam";
+import { speakable } from "@/server/drillScript";
 import { cacheGet, cachePut, getSession, hashOf, reserveCredits } from "@/server/store";
 import type { Session } from "@/server/story";
 import { castVoice, VOICES } from "@/server/voices";
@@ -55,11 +56,12 @@ export function POST(req: Request) {
     const session = await getSession<Session>(storyId);
     if (!session?.spine) throw new Invalid("storyId");
     const { speaker: voice, pace, pitch } = castVoice(language, speaker, allEntities(session));
-    const hash = hashOf(TTS_MODEL, "tts2", { language, voice, pace, pitch, codec: "mp3" }, text);
+    const spoken = session.mode === "drill" ? speakable(text) : text;
+    const hash = hashOf(TTS_MODEL, "tts2", { language, voice, pace, pitch, codec: "mp3" }, spoken);
     let audioBase64 = await cacheGet<string>(hash);
     if (!audioBase64) {
-      await reserveCredits(key.own, (text.length * 2) / 1000);
-      audioBase64 = await speak(key, text, language, voice, { pace, pitch });
+      await reserveCredits(key.own, (spoken.length * 2) / 1000);
+      audioBase64 = await speak(key, spoken, language, voice, { pace, pitch });
       await cachePut(hash, "tts", audioBase64);
     }
     return Response.json({ lineId, mime: "audio/mpeg", audioBase64 });

@@ -1,0 +1,476 @@
+/**
+ * Akshara Drift: the letters behind the whole app. One fixed canvas, one rAF
+ * loop, pre-rendered sprites. It only listens to the window and never takes a
+ * click, and it knows nothing about the story engine.
+ */
+import { charsOf, clamp, emberCount, frac, glyphCount, makeEmber, makeGlyph, SCRIPTS, smooth, type Ember, type Glyph, type Script } from "./field";
+import { driftSignals, onDriftSignal } from "./signals";
+
+/** "night" is the dark stage. "ink" is any paper page: Storybook Morning and the drill. */
+type Tone = "night" | "ink";
+type Kind = "rest" | "hot";
+
+const PALETTE = {
+  night: { rest: "226,190,148", hot: "255,142,62", restA: 0.4, anchorA: 0.26, hotA: 0.92 },
+  ink: { rest: "104,74,50", hot: "46,26,12", restA: 0.43, anchorA: 0.27, hotA: 0.84 },
+} as const;
+
+/** Letters wrap this far outside the screen, so the jump is never seen. */
+const MARGIN = 56;
+/** The shared current, in px per second: up and a little to the right. */
+const CURRENT_X = 4.2;
+const CURRENT_Y = -2.8;
+
+interface Sprite {
+  image: HTMLCanvasElement;
+  /** CSS pixels. */
+  side: number;
+}
+
+interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  cx: number;
+  cy: number;
+}
+
+export function startDrift(canvas: HTMLCanvasElement): () => void {
+  const c = canvas.getContext("2d");
+  if (!c) return () => undefined;
+  const root = document.documentElement;
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  let w = 0;
+  let h = 0;
+  let dpr = 1;
+  let scale = 1;
+  let tone: Tone = "night";
+  let reduced = false;
+  const glyphs: Glyph[] = [];
+  const embers: Ember[] = [];
+  let shownGlyphs = 0;
+  let shownEmbers = 0;
+
+  const sprites = new Map<string, Sprite>();
+  let emberSprite: HTMLCanvasElement | null = null;
+  let families: Record<Script, string> = { deva: "sans-serif", taml: "sans-serif", beng: "sans-serif", latn: "Georgia, serif" };
+
+  // How far the current has carried everything, as fractions of the field.
+  let flowU = 0;
+  let flowV = 0;
+  let clock = 0;
+  let calm = driftSignals.calmRoute || driftSignals.drillTab ? 1 : 0;
+  // The pull towards the mic: a critically damped value, so it starts and ends softly.
+  let gather = 0;
+  let gatherSpeed = 0;
+  let box: Box | null = null;
+
+  const pointer = { x: 0, y: 0, on: false };
+  let touchTimer: ReturnType<typeof setTimeout> | undefined;
+  let raf = 0;
+  let last = 0;
+  let alive = true;
+
+  /* ---------- sprites ---------- */
+
+  function sprite(g: Glyph, kind: Kind): Sprite {
+    const key = `${tone}|${kind}|${g.char}|${g.size}`;
+    const found = sprites.get(key);
+    if (found) return found;
+    const glow = tone === "night" && kind === "hot";
+    const side = Math.ceil(g.size * (glow ? 2.8 : 1.9));
+    const image = document.createElement("canvas");
+    image.width = image.height = Math.ceil(side * dpr);
+    const s = image.getContext("2d") as CanvasRenderingContext2D;
+    s.scale(dpr, dpr);
+    s.textAlign = "center";
+    s.textBaseline = "middle";
+    s.font = `500 ${g.size}px ${families[g.script]}`;
+    const mid = side / 2;
+    const rgb = PALETTE[tone][kind];
+    if (glow) {
+      // A warm halo like the one around the mic button, baked once.
+      s.shadowColor = "rgba(255,138,61,0.95)";
+      s.shadowBlur = g.size * 0.55 * dpr;
+      s.fillStyle = "rgba(255,138,61,0.7)";
+      s.fillText(g.char, mid, mid);
+      s.shadowBlur = g.size * 0.22 * dpr;
+    } else if (tone === "ink") {
+      // Letterpress: a lit lower lip makes the ink look pressed into the paper.
+      s.fillStyle = "rgba(255,255,255,0.95)";
+      s.fillText(g.char, mid + 0.6, mid + 1.3);
+    }
+    s.fillStyle = `rgb(${rgb})`;
+    s.fillText(g.char, mid, mid);
+    const made = { image, side };
+    sprites.set(key, made);
+    return made;
+  }
+
+  function ember(): HTMLCanvasElement {
+    if (emberSprite) return emberSprite;
+    const image = document.createElement("canvas");
+    image.width = image.height = 48;
+    const s = image.getContext("2d") as CanvasRenderingContext2D;
+    const glow = s.createRadialGradient(24, 24, 0, 24, 24, 24);
+    glow.addColorStop(0, "rgba(255,226,178,1)");
+    glow.addColorStop(0.16, "rgba(255,170,82,0.95)");
+    glow.addColorStop(0.42, "rgba(255,128,40,0.22)");
+    glow.addColorStop(1, "rgba(255,120,30,0)");
+    s.fillStyle = glow;
+    s.fillRect(0, 0, 48, 48);
+    emberSprite = image;
+    return image;
+  }
+
+  /** The app's own self-hosted faces, so every script looks the same on every device. */
+  async function loadFonts() {
+    const styles = getComputedStyle(root);
+    const face = (name: string) => styles.getPropertyValue(name).trim();
+    const stack = (name: string, fallback: string) => [face(name), fallback].filter(Boolean).join(", ");
+    families = {
+      deva: stack("--font-deva", "sans-serif"),
+      taml: stack("--font-taml", "sans-serif"),
+      beng: stack("--font-beng", "sans-serif"),
+      latn: "Georgia, 'Times New Roman', serif",
+    };
+    sprites.clear();
+    try {
+      await Promise.all(SCRIPTS.map((script) => document.fonts.load(`500 32px ${families[script]}`, charsOf(script))));
+    } catch {
+      // A missing font falls back to the system face.
+    }
+    if (!alive) return;
+    sprites.clear();
+    draw();
+  }
+
+  /* ---------- state ---------- */
+
+  function resize() {
+    const nextW = canvas.clientWidth;
+    const nextH = canvas.clientHeight;
+    if (!nextW || !nextH) return;
+    const nextDpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    if (nextDpr !== dpr) {
+      sprites.clear();
+      emberSprite = null;
+    }
+    w = nextW;
+    h = nextH;
+    dpr = nextDpr;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+
+    const nextScale = w < 600 ? 0.86 : w > 1900 ? 1.14 : 1;
+    if (nextScale !== scale) glyphs.length = 0;
+    scale = nextScale;
+    shownGlyphs = glyphCount(w, h);
+    shownEmbers = emberCount(w, h);
+    while (glyphs.length < shownGlyphs) glyphs.push(makeGlyph(glyphs.length, scale));
+    while (embers.length < shownEmbers) embers.push(makeEmber(embers.length));
+    canvas.dataset.glyphs = String(shownGlyphs);
+    place();
+    draw();
+  }
+
+  function readTheme() {
+    tone = root.dataset.theme === "stage" || !root.dataset.theme ? "night" : "ink";
+    reduced = still.matches || root.dataset.motion === "reduce";
+    canvas.dataset.tone = tone;
+    canvas.dataset.still = String(reduced);
+  }
+
+  /** Where every letter rests right now: its spot, plus the current, plus its own sway. */
+  function place() {
+    const fw = w + MARGIN * 2;
+    const fh = h + MARGIN * 2;
+    for (let i = 0; i < shownGlyphs; i++) {
+      const g = glyphs[i];
+      g.x = frac(g.u + flowU) * fw - MARGIN + (reduced ? 0 : Math.sin(clock * g.rateX + g.phase) * g.swayX);
+      g.y = frac(g.v + flowV) * fh - MARGIN + (reduced ? 0 : Math.cos(clock * g.rateY + g.phase) * g.swayY);
+    }
+    for (let i = 0; i < shownEmbers; i++) {
+      const e = embers[i];
+      // Nearer embers are larger and rise a little faster.
+      const speed = 0.6 + e.depth * 1.3;
+      e.x = frac(e.u + flowU * speed) * fw - MARGIN + (reduced ? 0 : Math.sin(clock * 0.31 + e.phase) * 14);
+      e.y = frac(e.v + flowV * speed * 1.7) * fh - MARGIN;
+    }
+  }
+
+  function findBox() {
+    const card = document.getElementById("composer");
+    if (!card) return;
+    const r = card.getBoundingClientRect();
+    if (!r.width) return;
+    const m = document.getElementById("mic")?.getBoundingClientRect();
+    box = {
+      left: r.left,
+      top: r.top,
+      right: r.right,
+      bottom: r.bottom,
+      cx: m?.width ? m.left + m.width / 2 : r.left + r.width / 2,
+      cy: m?.width ? m.top + m.height / 2 : r.top + r.height / 2,
+    };
+  }
+
+  /**
+   * Where a letter is on its curved way from (x, y) into the mic box, and how much
+   * of it is still showing. It dissolves as it meets the border.
+   */
+  function path(x: number, y: number, p: number, trips: number) {
+    const b = box as Box;
+    const dx = x - b.cx;
+    const dy = y - b.cy;
+    // The point where the straight line home crosses the border of the box.
+    const tx = dx ? ((dx > 0 ? b.right : b.left) - b.cx) / dx : Infinity;
+    const ty = dy ? ((dy > 0 ? b.bottom : b.top) - b.cy) / dy : Infinity;
+    const t = Math.min(1, tx, ty) * 0.94;
+    const ex = b.cx + dx * t;
+    const ey = b.cy + dy * t;
+    // One gentle bend, the same way round for everything: a curve, never a vortex.
+    const mx = (x + ex) / 2 - (ey - y) * 0.26;
+    const my = (y + ey) / 2 + (ex - x) * 0.26;
+    const e = p * 0.3 + 0.7 * smooth(p);
+    const q = 1 - e;
+    const px = q * q * x + 2 * q * e * mx + e * e * ex;
+    const py = q * q * y + 2 * q * e * my + e * e * ey;
+    const outside = Math.hypot(Math.max(b.left - px, 0, px - b.right), Math.max(b.top - py, 0, py - b.bottom));
+    const away = Math.hypot(px - b.cx, py - b.cy);
+    return {
+      x: px,
+      y: py,
+      // A letter that has arrived before fades back in at home.
+      alpha: smooth(outside / 64) * (1 - smooth((p - 0.86) / 0.14)) * (trips ? smooth(p / 0.14) : 1),
+      warmth: 0.45 + 0.55 * (1 - clamp(away / 620)),
+    };
+  }
+
+  /** Seconds one trip takes: far letters get longer, so none of them rush. */
+  const tripTime = (x: number, y: number) => clamp(Math.hypot(x - (box?.cx ?? 0), y - (box?.cy ?? 0)) / 70, 4.5, 11);
+
+  function step(dt: number) {
+    const calmTarget = driftSignals.calmRoute || driftSignals.drillTab ? 1 : 0;
+    calm += (calmTarget - calm) * (1 - Math.exp(-dt * 2));
+
+    const wanted = driftSignals.listening ? 1 : 0;
+    if (wanted || gather > 0.001) findBox();
+    const k = wanted ? 5 : 6;
+    gatherSpeed += ((wanted && box ? 1 : 0) - gather) * k * dt - gatherSpeed * 2 * Math.sqrt(k) * dt;
+    gather = clamp(gather + gatherSpeed * dt);
+    if (!wanted && gather < 0.001) gather = gatherSpeed = 0;
+
+    // Resting places hold still while letters are away, so no path ever jumps.
+    const pace = (1 - 0.6 * calm) * (1 - smooth(gather * 1.6));
+    clock += dt * pace;
+    flowU = frac(flowU + (CURRENT_X * dt * pace) / (w + MARGIN * 2));
+    flowV = frac(flowV + (CURRENT_Y * dt * pace) / (h + MARGIN * 2));
+    place();
+
+    const reach = clamp(Math.min(w, h) * 0.3, 130, 220);
+    const soft = 1 - 0.55 * calm;
+    for (let i = 0; i < shownGlyphs; i++) {
+      const g = glyphs[i];
+      const dx = pointer.x - (g.x + g.ox);
+      const dy = pointer.y - (g.y + g.oy);
+      const d = Math.hypot(dx, dy);
+      const near = pointer.on && d < reach ? smooth(1 - d / reach) * soft * (1 - gather) : 0;
+      g.heat += (near - g.heat) * (1 - Math.exp(-dt * (near > g.heat ? 7 : 2.4)));
+      // A damped spring draws the letter a few pixels over and leans its head towards the warmth.
+      const lure = near && d > 1 ? (Math.min(d * 0.4, 22) * near) / d : 0;
+      g.vx += ((dx * lure - g.ox) * 38 - g.vx * 11) * dt;
+      g.vy += ((dy * lure - g.oy) * 38 - g.vy * 11) * dt;
+      g.ox += g.vx * dt;
+      g.oy += g.vy * dt;
+      const lean = near ? clamp(dx / (reach * 0.45), -1, 1) * 0.55 * Math.min(1, near * 1.6) : 0;
+      g.vt += ((lean - g.tilt) * 34 - g.vt * 10) * dt;
+      g.tilt += g.vt * dt;
+
+      if (wanted && box) {
+        g.p += dt / tripTime(g.x, g.y);
+        if (g.p >= 1) {
+          g.p -= 1;
+          g.trips++;
+        }
+      } else if (!gather) g.p = g.trips = 0;
+    }
+    for (let i = 0; i < shownEmbers; i++) {
+      const e = embers[i];
+      if (wanted && box) {
+        e.p += dt / (tripTime(e.x, e.y) * (1.15 - e.depth * 0.35));
+        if (e.p >= 1) {
+          e.p -= 1;
+          e.trips++;
+        }
+      } else if (!gather) e.p = e.trips = 0;
+    }
+    canvas.dataset.gather = gather.toFixed(2);
+    canvas.dataset.calm = calm.toFixed(2);
+  }
+
+  /* ---------- paint ---------- */
+
+  function draw() {
+    if (!c || !w) return;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, canvas.width, canvas.height);
+    const ink = PALETTE[tone];
+    const g1 = box ? gather : 0;
+
+    for (let i = 0; i < shownGlyphs; i++) {
+      const g = glyphs[i];
+      let x = g.x + g.ox;
+      let y = g.y + g.oy;
+      let show = 1;
+      let warm = g.heat;
+      let size = 1;
+      if (g1 > 0.001) {
+        const way = path(g.x, g.y, g.p, g.trips);
+        x += (way.x - g.x) * g1;
+        y += (way.y - g.y) * g1;
+        show = 1 + (way.alpha - 1) * g1;
+        warm = Math.max(warm, way.warmth * g1);
+        size = 1 - 0.2 * g1 * smooth(g.p);
+      }
+      if (show < 0.01 || x < -MARGIN || y < -MARGIN || x > w + MARGIN || y > h + MARGIN) continue;
+      const angle = g.rot + (reduced ? 0 : Math.sin(clock * g.rateY * 0.7 + g.phase) * 0.07) + g.tilt;
+      const cos = Math.cos(angle) * dpr * size;
+      const sin = Math.sin(angle) * dpr * size;
+      c.setTransform(cos, sin, -sin, cos, x * dpr, y * dpr);
+      const restA = (g.anchor ? ink.anchorA : ink.restA) * (1 - warm) * show;
+      if (restA > 0.004) {
+        const s = sprite(g, "rest");
+        c.globalAlpha = restA;
+        c.drawImage(s.image, -s.side / 2, -s.side / 2, s.side, s.side);
+      }
+      if (warm > 0.008) {
+        const s = sprite(g, "hot");
+        c.globalAlpha = ink.hotA * warm * show;
+        c.drawImage(s.image, -s.side / 2, -s.side / 2, s.side, s.side);
+      }
+    }
+
+    // Embers belong to the dark stage. Paper stays clean.
+    if (tone === "night") {
+      const spark = ember();
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      for (let i = 0; i < shownEmbers; i++) {
+        const e = embers[i];
+        let x = e.x;
+        let y = e.y;
+        let show = 1;
+        let warm = 0;
+        if (g1 > 0.001) {
+          const way = path(e.x, e.y, e.p, e.trips);
+          x += (way.x - e.x) * g1;
+          y += (way.y - e.y) * g1;
+          show = 1 + (way.alpha - 1) * g1;
+          warm = way.warmth * g1;
+        }
+        const flicker = reduced ? 0.8 : 0.72 + 0.28 * Math.sin(clock * (0.5 + e.depth) + e.phase);
+        const side = (9 + e.depth * 12) * (1 + warm * 0.35);
+        c.globalAlpha = clamp((0.45 + e.depth * 0.45 + warm * 0.3) * flicker * show);
+        c.drawImage(spark, x - side / 2, y - side / 2, side, side);
+      }
+    }
+    c.globalAlpha = 1;
+  }
+
+  /* ---------- loop ---------- */
+
+  function tick(now: number) {
+    raf = requestAnimationFrame(tick);
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    if (dt <= 0) return;
+    step(dt);
+    draw();
+  }
+
+  /** Runs only when there is something to animate and someone to see it. */
+  function run() {
+    cancelAnimationFrame(raf);
+    raf = 0;
+    if (document.hidden) return;
+    if (reduced) {
+      // A serene still composition: no drift, lean or pull.
+      gather = gatherSpeed = calm = 0;
+      box = null;
+      for (const g of glyphs) g.heat = g.ox = g.oy = g.vx = g.vy = g.tilt = g.vt = g.p = g.trips = 0;
+      canvas.dataset.gather = "0.00";
+      place();
+      draw();
+      return;
+    }
+    last = performance.now();
+    raf = requestAnimationFrame(tick);
+  }
+
+  /* ---------- listeners ---------- */
+
+  const move = (e: PointerEvent) => {
+    clearTimeout(touchTimer);
+    pointer.x = e.clientX;
+    pointer.y = e.clientY;
+    pointer.on = true;
+  };
+  const leave = () => {
+    pointer.on = false;
+  };
+  const out = (e: PointerEvent) => {
+    if (!e.relatedTarget && e.pointerType === "mouse") leave();
+  };
+  // A finger leaves no hover behind, so its warmth fades shortly after it lifts.
+  const lift = (e: PointerEvent) => {
+    if (e.pointerType !== "mouse") touchTimer = setTimeout(leave, 500);
+  };
+  const passive = { passive: true } as const;
+  window.addEventListener("pointermove", move, passive);
+  window.addEventListener("pointerdown", move, passive);
+  window.addEventListener("pointerup", lift, passive);
+  window.addEventListener("pointercancel", lift, passive);
+  window.addEventListener("pointerout", out, passive);
+  window.addEventListener("blur", leave);
+  document.addEventListener("visibilitychange", run);
+
+  const motionChanged = () => {
+    const was = reduced;
+    readTheme();
+    if (was !== reduced) run();
+    // Repaint at once, in the same frame as the new theme, so nothing flashes.
+    draw();
+  };
+  still.addEventListener("change", motionChanged);
+  const themes = new MutationObserver(motionChanged);
+  themes.observe(root, { attributes: true, attributeFilter: ["data-theme", "data-motion"] });
+  const sizes = new ResizeObserver(resize);
+  sizes.observe(canvas);
+  const offSignal = onDriftSignal(() => {
+    canvas.dataset.listening = String(driftSignals.listening);
+  });
+
+  readTheme();
+  resize();
+  void loadFonts();
+  run();
+
+  return () => {
+    alive = false;
+    cancelAnimationFrame(raf);
+    clearTimeout(touchTimer);
+    themes.disconnect();
+    sizes.disconnect();
+    offSignal();
+    still.removeEventListener("change", motionChanged);
+    document.removeEventListener("visibilitychange", run);
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerdown", move);
+    window.removeEventListener("pointerup", lift);
+    window.removeEventListener("pointercancel", lift);
+    window.removeEventListener("pointerout", out);
+    window.removeEventListener("blur", leave);
+  };
+}

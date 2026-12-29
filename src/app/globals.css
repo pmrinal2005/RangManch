@@ -165,7 +165,8 @@
   }
   body {
     margin: 0;
-    background: var(--bg);
+    /* html paints the page colour. Body stays clear so Akshara Drift shows behind the content. */
+    background: transparent;
     color: var(--text);
     font-family:
       var(--font-urbanist), var(--font-deva), var(--font-beng), var(--font-taml), var(--font-telu), var(--font-gujr),
@@ -198,6 +199,26 @@
     line-height: 1.55;
     letter-spacing: 0;
     text-transform: none;
+  }
+}
+
+/* ---------- Akshara Drift: the ambient letters behind everything (lib/drift) ---------- */
+
+.akshara-drift {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  /* The large viewport height, so a retracting phone toolbar never leaves an empty band. */
+  height: 100vh;
+  height: 100lvh;
+  z-index: -1;
+  pointer-events: none;
+  user-select: none;
+}
+@media print {
+  .akshara-drift {
+    display: none;
   }
 }
 
@@ -664,6 +685,7 @@ html[data-theme-wave="fade"]::view-transition-new(*) {
   animation-duration: 200ms;
 }
 /* The crossfade for browsers without view transitions. */
+html.theme-fade,
 html.theme-fade *,
 html.theme-fade *::before,
 html.theme-fade *::after {

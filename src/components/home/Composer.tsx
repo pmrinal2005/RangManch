@@ -5,6 +5,7 @@ import { ArrowRight, Clapperboard, FileUp, Keyboard, Mic, Plus, ShieldCheck, Wif
 import { motion } from "motion/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type DragEvent, type RefObject } from "react";
+import { setDriftSignal } from "@/lib/drift/signals";
 import { useRecorder } from "@/lib/hooks/useRecorder";
 import { engine, useApp } from "@/lib/state/engine";
 import { onComposerAsk } from "@/lib/state/ui";
@@ -52,6 +53,12 @@ export function Composer({ root }: { root: RefObject<HTMLDivElement | null> }) {
     cancelled: () => engine.cancelInput(),
   });
   const { reset } = rec;
+
+  // The background letters gather while the mic is open, and calm down on the drill tab.
+  useEffect(() => {
+    setDriftSignal({ listening: rec.state === "recording", drillTab: tab === "drill" });
+    return () => setDriftSignal({ listening: false, drillTab: false });
+  }, [rec.state, tab]);
 
   useEffect(
     () =>

@@ -11,6 +11,7 @@ import { applyTheme } from "@/lib/theme";
 import { ErrorBoundary } from "../common/ErrorBoundary";
 import { Toasts } from "../common/Toast";
 import { StudioLayers } from "../StudioLayers";
+import { AksharaDrift } from "./AksharaDrift";
 import { Dialogs } from "./Dialogs";
 import { MobileDrawer } from "./MobileDrawer";
 import { Sidebar } from "./Sidebar";
@@ -48,6 +49,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <a href="#main" className="sr-only z-[90] rounded-btn bg-primary px-4 py-3 font-bold text-primary-ink focus:not-sr-only focus:fixed focus:left-4 focus:top-4">
             {S.skip}
           </a>
+          <AksharaDrift />
           <div className="flex min-h-dvh">
             <Sidebar />
             <main id="main" ref={main} tabIndex={-1} className="min-w-0 flex-1 outline-none">

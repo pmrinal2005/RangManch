@@ -4,6 +4,7 @@
 //   node scripts/verify-late-repair.mjs        (PLAYWRIGHT may point at another install)
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
+import { passSetup } from "./lib-ui.mjs";
 import { startMock } from "./mock-sarvam.mjs";
 const { chromium } = await import(process.env.PLAYWRIGHT || "playwright");
 
@@ -56,6 +57,7 @@ try {
   await page.getByRole("tab", { name: "Type" }).click();
   await page.locator("#idea").fill("a peacock and a crow fix a cart");
   await page.getByRole("button", { name: "Create story" }).or(page.getByRole("button", { name: "Create" })).first().click();
+  await passSetup(page);
   const playing = (n) => page.locator(`[aria-label="Scene ${n}: Playing"]`).first().waitFor({ state: "attached", timeout: 40_000 });
   await playing(1);
   check("Scene 1 plays while the blind test is still running", true);

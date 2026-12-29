@@ -11,6 +11,7 @@
 // and -scene.png for recognisable heroes (at least 24 of 30).
 import { readFileSync } from "node:fs";
 import { chromium } from "playwright";
+import { passSetup } from "./lib-ui.mjs";
 
 const [base = "http://localhost:3000", ...clips] = process.argv.slice(2).filter((a) => a !== "--yes");
 const gate = process.env.IDEAS ? JSON.parse(readFileSync(process.env.IDEAS, "utf8")) : null;
@@ -83,6 +84,8 @@ async function run({ text, clip }, n) {
       submitted = await page.evaluate(() => performance.now());
       await page.getByRole("button", { name: "Create" }).click();
     }
+    // The setup dialog sits between the idea and the story; time the story from here.
+    if (await passSetup(page, 30_000)) submitted = await page.evaluate(() => performance.now());
     // The heroes during scene 1, before any bubble covers them.
     await page.waitForFunction(() => window.__firstSound, null, { timeout: 90_000 }).catch(() => {});
     await page.screenshot({ path: `.shots/e2e-${n}-scene.png` });

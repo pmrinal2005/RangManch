@@ -2,7 +2,9 @@
 import { createServer } from "node:http";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, normalize } from "node:path";
-import { sarvam, transpile } from "../lib.mjs";
+import { importTs, sarvam, transpile } from "../lib.mjs";
+
+const { castOptions } = await importTs("src/server/clef.ts");
 
 const RESULTS = "scripts/bakeoff/results.json";
 const GUESSES = "scripts/bakeoff/guesses.json";
@@ -123,12 +125,15 @@ createServer(async (req, res) => {
     if (url.pathname === "/rank") return send("text/plain", rank(JSON.parse(body)));
     if (url.pathname === "/clef") {
       const row = load(RESULTS, []).find((r) => r.id === url.searchParams.get("id"));
-      const options = shuffle([row.subject, "turkey", "tree", "toolbox", "house", "unrecognisable"].filter((v, i, a) => a.indexOf(v) === i));
+      // A cast drawing is tested the way the app tests it: against its cast-mates.
+      const options = row.cast?.length
+        ? castOptions(row.subject, ["tree", "fish", "house", "kettle"], row.cast).options
+        : shuffle([row.subject, "turkey", "tree", "toolbox", "house", "unrecognisable"].filter((v, i, a) => a.indexOf(v) === i));
       const r = await sarvam("/v2/systemone", {
         json: { model: "clef", state: "A flat storybook drawing.", images: [`data:image/png;base64,${body.toString("base64")}`], questions: { what: { type: "choice", instructions: "What does this drawing show?", criteria: Object.fromEntries(options.map((o, i) => [`o${i}`, o])) } } },
       });
       const p = r.body.answers?.what?.probabilities?.[`o${options.indexOf(row.subject)}`];
-      return send("application/json", JSON.stringify({ text: r.ok ? `Clef: P(target) = ${p?.toFixed(2)} ${p >= 0.6 ? "pass" : "fail"}` : `Clef failed (${r.status})` }));
+      return send("application/json", JSON.stringify({ text: r.ok ? `Clef: P(target) = ${p?.toFixed(2)} ${(row.cast?.length ? p >= 0.24 && row.cast.every((n) => (r.body.answers.what.probabilities[`o${options.indexOf(n)}`] ?? 0) <= p) : p >= 0.6) ? "pass" : "fail"}` : `Clef failed (${r.status})` }));
     }
     res.writeHead(404).end();
   } catch (e) {

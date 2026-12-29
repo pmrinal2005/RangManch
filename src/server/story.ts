@@ -17,6 +17,8 @@ import {
 } from "@/lib/contracts";
 import { ASPECTS, isWide, LENGTH_PLAN, MAX_CAST, type AspectId, type Length } from "@/lib/format";
 import { ACTIONS, compilePlacements, RELATIONS, type Body } from "@/lib/story/compile";
+import { placeKey } from "@/lib/story/setting";
+import { speciesHeight } from "@/lib/story/species";
 import { cleanConfusables } from "./clef";
 import { rigFor } from "./people";
 import { PERSONAS } from "./voices";
@@ -60,6 +62,8 @@ export const Sem = z.object({
   focus: text.catch("wide"),
   lines: z.array(z.object({ speakerId: text, text: text })),
   sourcePath: text.catch(""),
+  /** Creative stories: the actual place, in English, for the backdrop painter. */
+  setting: z.string().optional().catch(undefined),
   /** The emotional beat, for light and ambient sound. */
   mood: z.enum(MOODS).optional().catch(undefined),
 });
@@ -78,6 +82,8 @@ export const EntityPlan = z.object({
   persona: z.enum(PERSONAS).optional().catch(undefined),
   descriptionEn: text,
   confusablesEn: z.array(text),
+  /** Only a colour the idea itself asked for ("a blue elephant"). */
+  color: z.string().optional().catch(undefined),
 });
 export type PlannedEntity = z.infer<typeof EntityPlan>;
 
@@ -123,23 +129,37 @@ export interface Session {
   length?: Length;
 }
 
-/** Tells the writer what shape it is composing for. Empty for the original 9:16 stage. */
+/** BACKDROP_MODE=preset switches painted backdrops off without a code change. */
+export const paintingOn = () => process.env.BACKDROP_MODE?.trim().toLowerCase() !== "preset";
+
+/**
+ * Tells the writer what shape it is composing for, and in a creative story,
+ * what the painter and the illustrator need. A 9:16 drill adds nothing.
+ */
 export function staging(session: Session): string {
   const id = session.aspect ?? "9:16";
-  if (id === "9:16") return "";
-  return `\n- CANVAS: the picture is ${ASPECTS[id].phrase}. ${
-    isWide(id)
-      ? "Compose for its width: set actors side by side, let them travel across with move_to, and do not stack more than two with on or above."
-      : "Compose for a taller picture: at most 3 actors side by side."
-  }`;
+  const canvas =
+    id === "9:16"
+      ? ""
+      : `\n- CANVAS: the picture is ${ASPECTS[id].phrase}. ${
+          isWide(id)
+            ? "Compose for its width: set actors side by side, let them travel across with move_to, and do not stack more than two with on or above."
+            : "Compose for a taller picture: at most 3 actors side by side."
+        }`;
+  if (session.mode !== "open") return canvas;
+  const cast = `\n- entities: descriptionEn gives each animal or thing its own natural colour and body shape. color is "" unless the idea itself gives that thing an unusual colour (a blue elephant), then that colour in English.`;
+  if (!paintingOn()) return canvas + cast;
+  const places = [...new Set([session.spine?.scene1, ...(session.middle ?? [])].map((s) => s?.setting?.trim()).filter(Boolean))];
+  const painted = places.length ? ` Places already shown: ${places.map((p) => JSON.stringify(p)).join(", ")}; when a scene returns to one, copy its words exactly.` : "";
+  return `${canvas}${cast}\n- setting: every scene also has "setting", the actual place the idea implies, in plain visual English of 4 to 14 words naming its landmarks (for example "a thick jungle with tall trees, vines and a pond"). No people or animals in it. Use exactly the same words while the story stays in one place, and at most 3 different places. backdrop is the closest of the listed ones.${painted}`;
 }
 
 /** Strict mode wants plain structure; length and range rules are checked here by zod instead. */
-function strictSchema(schema: z.ZodType): Record<string, unknown> {
+function strictSchema(schema: z.ZodType, omit: string[] = []): Record<string, unknown> {
   const clean = (v: unknown): unknown => {
     if (Array.isArray(v)) return v.map(clean);
     if (!v || typeof v !== "object") return v;
-    return Object.fromEntries(Object.entries(v).filter(([k]) => k !== "$schema" && k !== "default").map(([k, x]) => [k, clean(x)]));
+    return Object.fromEntries(Object.entries(v).filter(([k]) => k !== "$schema" && k !== "default" && !omit.includes(k)).map(([k, x]) => [k, clean(x)]));
   };
   return clean(z.toJSONSchema(schema)) as Record<string, unknown>;
 }
@@ -149,6 +169,8 @@ export async function generate<T>(key: Key, name: string, schema: z.ZodType<T>, 
   const hash = hashOf(STORY_MODEL, PROMPT_VERSION, { name }, [system, user]);
   const hit = await cacheGet<T>(hash);
   if (hit) return hit;
+  // Fields the prompt does not ask for stay out of it: drills read exactly as before.
+  const omit = [...(system.includes('has "setting"') ? [] : ["setting"]), ...(system.includes('color is ""') ? [] : ["color"])];
   let problem = "";
   for (let attempt = 0; attempt < 3; attempt++) {
     await reserveCredits(key.own, 0.12);
@@ -158,7 +180,7 @@ export async function generate<T>(key: Key, name: string, schema: z.ZodType<T>, 
         name,
         system,
         user: attempt ? `${user}\n\nYour last answer was rejected: ${problem}. Keep every line short.` : user,
-        schema: strictSchema(schema),
+        schema: strictSchema(schema, omit),
         format: "object",
         // Good answers use 600-1500 tokens; a lower cap ends a runaway sooner.
         maxTokens,
@@ -636,14 +658,16 @@ export function toStory(id: string, session: Session, lang: Lang, t: Record<stri
   });
 }
 
-export function bodiesOf(spine: SpineData): Record<string, Body> {
+export function bodiesOf(spine: SpineData, trueToLife = false): Record<string, Body> {
   return Object.fromEntries(
     spine.entities.map((e) => {
       if (e.kind === "human") {
         const rig = rigFor(e);
         return [e.id, { w: rig.w, h: rig.h, stageH: e.age === "child" ? 160 : 205 }];
       }
-      return [e.id, { w: 100, h: 100, stageH: STAGE_HEIGHT[e.size] }];
+      // Creative stories size known animals and things relative to one another.
+      const real = trueToLife ? speciesHeight(e) : null;
+      return [e.id, { w: 100, h: 100, stageH: real ?? STAGE_HEIGHT[e.size], ...(real ? { real: true } : {}) }];
     }),
   );
 }
@@ -665,7 +689,8 @@ export function toScene(session: Session, sceneId: string, t: Record<string, str
     id: sceneId,
     slot: SLOT_OF[sceneId],
     backdrop: s.backdrop,
-    place: compilePlacements(actors, s.relations, bodiesOf(spine), s.focus),
+    place: compilePlacements(actors, s.relations, bodiesOf(spine, session.mode === "open"), s.focus),
+    setting: settingFor(session, s),
     focus: ids.has(s.focus) && actors.some((a) => a.id === s.focus) ? s.focus : undefined,
     lines: s.lines.map((l, i) => {
       const lineId = `${sceneId}${"abcdef"[i]}`;
@@ -677,6 +702,14 @@ export function toScene(session: Session, sceneId: string, t: Record<string, str
   });
 }
 
+/** Safety drills never get one. A scene that omits it stays where the story began, if its preset agrees. */
+function settingFor(session: Session, s: Semantic): Scene["setting"] {
+  if (session.mode !== "open" || !paintingOn()) return undefined;
+  const first = session.spine!.scene1;
+  const text = (s.setting?.trim() || (s.backdrop === first.backdrop ? first.setting?.trim() : "") || "").slice(0, 200);
+  return text ? { key: placeKey(text), text } : undefined;
+}
+
 function questionScene(session: Session, t: Record<string, string>): Scene {
   const spine = session.spine!;
   const asker = spine.question.speakerId;
@@ -686,8 +719,9 @@ function questionScene(session: Session, t: Record<string, string>): Scene {
     id: "q",
     slot: "question",
     backdrop: last.backdrop,
+    setting: settingFor(session, last),
     focus: asker,
-    place: compilePlacements([{ id: asker, action: "idle", mood: "neutral" }, ...others.map((a) => ({ ...a, action: "idle" as const, mood: "worried" as const }))], [], bodiesOf(spine), asker),
+    place: compilePlacements([{ id: asker, action: "idle", mood: "neutral" }, ...others.map((a) => ({ ...a, action: "idle" as const, mood: "worried" as const }))], [], bodiesOf(spine, session.mode === "open"), asker),
     lines: [{ id: "q", who: asker, text: clip(t.q, 200), emotion: "neutral" }],
     sourcePath: session.extraction?.rules.length ? (session.extraction.rules.find((r) => r.id === spine.question.sourcePath) ?? session.extraction.rules[0]).id : undefined,
   });

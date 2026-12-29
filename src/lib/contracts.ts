@@ -85,6 +85,8 @@ export const AssetSchema = z.object({
       brows: z.boolean().default(false),
     })
     .optional(),
+  /** This subject's own colours, used instead of the story palette. Older drawings have none. */
+  colors: PaletteSchema.partial().optional(),
   /** Safety equipment is drawn by hand and reviewed, never generated. */
   reviewed: z.boolean().default(false),
 });
@@ -123,6 +125,24 @@ export const PlacementSchema = z.object({
 });
 export type Placement = z.infer<typeof PlacementSchema>;
 
+/** A story-matched backdrop: flat shapes on the 360 x 640 stage. Data only, like a drawing. */
+const Layer = z.array(ShapeSchema).max(40);
+export const PaintingSchema = z.object({
+  id: Id,
+  sky: Hex,
+  ground: Hex,
+  horizon: Num,
+  celestial: Layer,
+  far: Layer,
+  mid: Layer,
+  floor: Layer,
+});
+export type Painting = z.infer<typeof PaintingSchema>;
+
+/** The actual place of a creative story's scene, in English, for the painter. */
+export const SettingSchema = z.object({ key: Id, text: z.string().min(1).max(200) });
+export type Setting = z.infer<typeof SettingSchema>;
+
 export const SceneSchema = z.object({
   id: Id,
   slot: SlotSchema,
@@ -136,6 +156,9 @@ export const SceneSchema = z.object({
   noConsequence: z.boolean().default(false),
   /** The emotional beat, when the writer named one. */
   mood: z.string().max(12).optional(),
+  setting: SettingSchema.optional(),
+  /** Added in the browser once painted. Until then, and if it fails, `backdrop` is shown. */
+  painting: PaintingSchema.optional(),
 });
 export type Scene = z.infer<typeof SceneSchema>;
 
@@ -228,6 +251,7 @@ export const BriefResponse = z.discriminatedUnion("status", [
 export const SpineResponse = z.object({ story: StorySchema });
 export const ScenesResponse = z.object({ scenes: z.array(SceneSchema).min(1) });
 export const AssetResponse = z.object({ asset: AssetSchema });
+export const BackdropResponse = z.object({ painting: PaintingSchema });
 export const ClefResponse = z.object({ ok: z.boolean() });
 export const TtsResponse = z.object({
   lineId: Id,

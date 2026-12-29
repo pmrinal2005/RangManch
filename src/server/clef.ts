@@ -70,8 +70,24 @@ export const clefQuestions = (options: string[]) => ({
   what: { type: "choice" as const, instructions: CLEF_QUESTION, criteria: Object.fromEntries(options.map((o, i) => [`o${i}`, o])) },
 });
 
-export function clefResult(answer: { choice?: string; probabilities?: Record<string, number> } | undefined, options: string[], target: string, threshold: number) {
-  const pTarget = answer?.probabilities?.[`o${options.indexOf(target.trim())}`] ?? 0;
+/** At most three fellow cast members lead the look-alikes, so at least one generic one remains. */
+export function castOptions(target: string, confusables: string[], cast: string[], random: () => number = Math.random) {
+  const others = lookAlikes(target, cast).filter((w) => cast.includes(w)).slice(0, 3);
+  const options = clefOptions(target, [...others, ...confusables], random);
+  return { options, cast: options.filter((o) => others.includes(o)) };
+}
+
+/**
+ * With cast-mates on offer the probability is split further, so the bar comes
+ * down to 0.8 of the usual one, and in exchange no cast-mate may score higher.
+ * PROVISIONAL like the threshold itself: re-check with live drawings.
+ */
+export const CAST_FACTOR = 0.8;
+
+export function clefResult(answer: { choice?: string; probabilities?: Record<string, number> } | undefined, options: string[], target: string, threshold: number, cast: string[] = []) {
+  const p = (name: string) => answer?.probabilities?.[`o${options.indexOf(name)}`] ?? 0;
+  const pTarget = p(target.trim());
   const top = options[Number(answer?.choice?.slice(1))] ?? UNRECOGNISABLE;
-  return { pTarget, top, ok: pTarget >= threshold };
+  const rival = cast.find((name) => p(name) > pTarget);
+  return { pTarget, top: rival ?? top, ok: !rival && pTarget >= (cast.length ? threshold * CAST_FACTOR : threshold), rival };
 }

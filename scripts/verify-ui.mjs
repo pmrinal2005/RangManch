@@ -4,6 +4,7 @@
 //   node scripts/verify-ui.mjs http://127.0.0.1:3000
 // PLAYWRIGHT may point at another install's index.mjs.
 import { mkdirSync } from "node:fs";
+import { passSetup } from "./lib-ui.mjs";
 const { chromium } = await import(process.env.PLAYWRIGHT || "playwright");
 
 const base = process.argv[2] || "http://127.0.0.1:3000";
@@ -30,6 +31,7 @@ for (const slug of SLUGS) {
     counting = true;
     // The gallery card (it shows a running time); the hero carousel has off-screen links too.
     await page.locator(`a[href="/showcase/${slug}"]`).filter({ hasText: /\d:\d\d/ }).first().click();
+    await passSetup(page);
     const dock = page.getByRole("region", { name: "Answer the question" });
     for (const pick of [0, 1]) {
       await dock.waitFor({ timeout: 120_000 });

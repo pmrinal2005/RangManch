@@ -25,6 +25,8 @@ export interface Body {
   w: number;
   h: number;
   stageH: number;
+  /** Sized from the species guide, so big and small are kept true to each other. */
+  real?: boolean;
 }
 
 const GROUND = 520;
@@ -65,7 +67,12 @@ export function compilePlacements(actors: SemanticActor[], relations: Relation[]
   const ids = unique.map((a) => a.id);
   const deps = resolveRelations(ids, relations);
   const crowd = ids.length - deps.size;
-  const fit = crowd >= 4 ? 0.72 : crowd === 3 ? 0.85 : 1;
+  let fit = crowd >= 4 ? 0.72 : crowd === 3 ? 0.85 : 1;
+  // Big true-to-life animals shrink together, so their sizes stay relative and they do not pile up.
+  if (ids.some((id) => bodies[id].real)) {
+    const span = ids.filter((id) => !deps.has(id)).reduce((n, id) => n + (bodies[id].w * bodies[id].stageH) / bodies[id].h, 0);
+    fit = Math.min(fit, Math.max(0.6, 372 / Math.max(1, span)));
+  }
 
   const nodes = new Map<string, Node>(
     ids.map((id) => {
@@ -82,7 +89,21 @@ export function compilePlacements(actors: SemanticActor[], relations: Relation[]
     const n = nodes.get(id)!;
     n.x = spots[i % spots.length];
     n.y = GROUND - (i >= spots.length ? 40 : 0);
+    // The smaller of two neighbours stands in front.
+    if (bodies[id].real) n.z = 2 + Math.max(0, 1 - n.h / 300) * 0.5;
   });
+
+  // Known sizes differ a lot, so fixed spots would bury one animal behind another:
+  // keep the left-to-right order and share the width by how wide each one is.
+  if (roots.length > 1 && roots.some((id) => bodies[id].real)) {
+    const row = roots.map((id) => nodes.get(id)!).sort((a, b) => a.x - b.x);
+    const gap = (360 - row.reduce((n, a) => n + a.w, 0)) / (row.length + 1);
+    let edge = 0;
+    for (const n of row) {
+      n.x = edge + gap + n.w / 2;
+      edge += gap + n.w;
+    }
+  }
 
   const done = new Set(roots);
   const place = (id: string) => {

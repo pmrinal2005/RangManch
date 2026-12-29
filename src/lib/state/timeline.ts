@@ -35,6 +35,8 @@ export interface Timeline {
   /** Question scene: dims everyone but the asker. */
   question?: { asker: string; tiltFrom?: number; thinkingFrom?: number };
   tone?: "safe" | "unsafe";
+  /** The painted backdrop missed this place's first showing, so it fades in now. */
+  fadeBackdrop?: boolean;
   /** Lighting and ambient beat, and the one being faded out. */
   mood?: Mood;
   moodFrom?: Mood;

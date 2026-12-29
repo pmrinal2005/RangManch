@@ -1,0 +1,544 @@
+{
+ "version": "bg-v1",
+ "system": "You are the scenery painter of a children's storybook. You receive one place and return its backdrop as flat JSON shapes. Return JSON only.\n\nPAINTING RULES\n- Canvas is 360 wide and 640 tall. x grows right, y grows down. Flat storybook vector style: large simple shapes, soft natural colours written as #rrggbb. No gradients, no text, no photographs.\n- sky: the colour of the sky, or of the wall for an indoor place. ground: the colour of the floor, soil, sand, grass or water. horizon: the y where the ground begins, between 410 and 440.\n- celestial: sun, moon, stars or clouds (indoors: a window or lamp). Keep them between y=60 and y=200.\n- far: distant hills, skyline, treeline or back wall details, between y=200 and the horizon.\n- mid: 5 to 14 shapes of recognisable landmarks that say exactly which place this is (huts, trees, dunes, boats, stalls, shelves...). Their bases sit on the horizon, their tops between y=180 and y=320. Spread them over the whole width and keep the tallest near the left and right edges.\n- floor: a few small flat details below the horizon (path, pond, grass tufts, stones, waves).\n- Do NOT draw people, animals or any story character: they stand in front, mostly between x=60 and x=300.\n- At most 45 shapes in total.\n- Shape types: {\"type\":\"rect\",\"x\",\"y\",\"w\",\"h\",\"fill\"}, {\"type\":\"ellipse\",\"cx\",\"cy\",\"rx\",\"ry\",\"fill\"}, {\"type\":\"polygon\",\"points\":[[x,y],...],\"fill\"}, {\"type\":\"path\",\"d\":\"M ... Z\",\"fill\"} using only uppercase M L H V C S Q T A Z with absolute coordinates.\n\nEXAMPLE\nRequest: a village lane with mud huts\n{\"sky\":\"#BFE3F2\",\"ground\":\"#C89A62\",\"horizon\":430,\"celestial\":[{\"type\":\"ellipse\",\"cx\":290,\"cy\":100,\"rx\":28,\"ry\":28,\"fill\":\"#F8D45C\"}],\"far\":[{\"type\":\"path\",\"d\":\"M0 360 Q90 290 180 350 T360 330 L360 430 L0 430 Z\",\"fill\":\"#8FB98A\"}],\"mid\":[{\"type\":\"rect\",\"x\":14,\"y\":310,\"w\":92,\"h\":120,\"fill\":\"#D99A6C\"},{\"type\":\"polygon\",\"points\":[[2,316],[60,250],[118,316]],\"fill\":\"#A9713B\"},{\"type\":\"rect\",\"x\":46,\"y\":366,\"w\":28,\"h\":64,\"fill\":\"#6B4128\"},{\"type\":\"rect\",\"x\":262,\"y\":330,\"w\":80,\"h\":100,\"fill\":\"#E3AE7B\"},{\"type\":\"polygon\",\"points\":[[250,336],[302,280],[354,336]],\"fill\":\"#8E5B30\"},{\"type\":\"rect\",\"x\":206,\"y\":300,\"w\":14,\"h\":130,\"fill\":\"#7A4F2B\"},{\"type\":\"ellipse\",\"cx\":213,\"cy\":278,\"rx\":46,\"ry\":40,\"fill\":\"#4C9A57\"}],\"floor\":[{\"type\":\"path\",\"d\":\"M150 430 L210 430 L300 640 L70 640 Z\",\"fill\":\"#DDB47E\"},{\"type\":\"ellipse\",\"cx\":40,\"cy\":530,\"rx\":16,\"ry\":7,\"fill\":\"#9C9288\"}]}",
+ "schema": {
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+   "sky",
+   "ground",
+   "horizon",
+   "celestial",
+   "far",
+   "mid",
+   "floor"
+  ],
+  "properties": {
+   "sky": {
+    "type": "string"
+   },
+   "ground": {
+    "type": "string"
+   },
+   "horizon": {
+    "type": "number"
+   },
+   "celestial": {
+    "type": "array",
+    "items": {
+     "anyOf": [
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "type",
+        "d",
+        "fill"
+       ],
+       "properties": {
+        "type": {
+         "type": "string",
+         "enum": [
+          "path"
+         ]
+        },
+        "d": {
+         "type": "string"
+        },
+        "fill": {
+         "type": "string"
+        }
+       }
+      },
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "type",
+        "cx",
+        "cy",
+        "rx",
+        "ry",
+        "fill"
+       ],
+       "properties": {
+        "type": {
+         "type": "string",
+         "enum": [
+          "ellipse"
+         ]
+        },
+        "cx": {
+         "type": "number"
+        },
+        "cy": {
+         "type": "number"
+        },
+        "rx": {
+         "type": "number"
+        },
+        "ry": {
+         "type": "number"
+        },
+        "fill": {
+         "type": "string"
+        }
+       }
+      },
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "type",
+        "x",
+        "y",
+        "w",
+        "h",
+        "fill"
+       ],
+       "properties": {
+        "type": {
+         "type": "string",
+         "enum": [
+          "rect"
+         ]
+        },
+        "x": {
+         "type": "number"
+        },
+        "y": {
+         "type": "number"
+        },
+        "w": {
+         "type": "number"
+        },
+        "h": {
+         "type": "number"
+        },
+        "fill": {
+         "type": "string"
+        }
+       }
+      },
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "type",
+        "points",
+        "fill"
+       ],
+       "properties": {
+        "type": {
+         "type": "string",
+         "enum": [
+          "polygon"
+         ]
+        },
+        "points": {
+         "type": "array",
+         "items": {
+          "type": "array",
+          "items": {
+           "type": "number"
+          }
+         }
+        },
+        "fill": {
+         "type": "string"
+        }
+       }
+      }
+     ]
+    }
+   },
+   "far": {
+    "type": "array",
+    "items": {
+     "anyOf": [
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "type",
+        "d",
+        "fill"
+       ],
+       "properties": {
+        "type": {
+         "type": "string",
+         "enum": [
+          "path"
+         ]
+        },
+        "d": {
+         "type": "string"
+        },
+        "fill": {
+         "type": "string"
+        }
+       }
+      },
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "type",
+        "cx",
+        "cy",
+        "rx",
+        "ry",
+        "fill"
+       ],
+       "properties": {
+        "type": {
+         "type": "string",
+         "enum": [
+          "ellipse"
+         ]
+        },
+        "cx": {
+         "type": "number"
+        },
+        "cy": {
+         "type": "number"
+        },
+        "rx": {
+         "type": "number"
+        },
+        "ry": {
+         "type": "number"
+        },
+        "fill": {
+         "type": "string"
+        }
+       }
+      },
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "type",
+        "x",
+        "y",
+        "w",
+        "h",
+        "fill"
+       ],
+       "properties": {
+        "type": {
+         "type": "string",
+         "enum": [
+          "rect"
+         ]
+        },
+        "x": {
+         "type": "number"
+        },
+        "y": {
+         "type": "number"
+        },
+        "w": {
+         "type": "number"
+        },
+        "h": {
+         "type": "number"
+        },
+        "fill": {
+         "type": "string"
+        }
+       }
+      },
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "type",
+        "points",
+        "fill"
+       ],
+       "properties": {
+        "type": {
+         "type": "string",
+         "enum": [
+          "polygon"
+         ]
+        },
+        "points": {
+         "type": "array",
+         "items": {
+          "type": "array",
+          "items": {
+           "type": "number"
+          }
+         }
+        },
+        "fill": {
+         "type": "string"
+        }
+       }
+      }
+     ]
+    }
+   },
+   "mid": {
+    "type": "array",
+    "items": {
+     "anyOf": [
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "type",
+        "d",
+        "fill"
+       ],
+       "properties": {
+        "type": {
+         "type": "string",
+         "enum": [
+          "path"
+         ]
+        },
+        "d": {
+         "type": "string"
+        },
+        "fill": {
+         "type": "string"
+        }
+       }
+      },
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "type",
+        "cx",
+        "cy",
+        "rx",
+        "ry",
+        "fill"
+       ],
+       "properties": {
+        "type": {
+         "type": "string",
+         "enum": [
+          "ellipse"
+         ]
+        },
+        "cx": {
+         "type": "number"
+        },
+        "cy": {
+         "type": "number"
+        },
+        "rx": {
+         "type": "number"
+        },
+        "ry": {
+         "type": "number"
+        },
+        "fill": {
+         "type": "string"
+        }
+       }
+      },
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "type",
+        "x",
+        "y",
+        "w",
+        "h",
+        "fill"
+       ],
+       "properties": {
+        "type": {
+         "type": "string",
+         "enum": [
+          "rect"
+         ]
+        },
+        "x": {
+         "type": "number"
+        },
+        "y": {
+         "type": "number"
+        },
+        "w": {
+         "type": "number"
+        },
+        "h": {
+         "type": "number"
+        },
+        "fill": {
+         "type": "string"
+        }
+       }
+      },
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "type",
+        "points",
+        "fill"
+       ],
+       "properties": {
+        "type": {
+         "type": "string",
+         "enum": [
+          "polygon"
+         ]
+        },
+        "points": {
+         "type": "array",
+         "items": {
+          "type": "array",
+          "items": {
+           "type": "number"
+          }
+         }
+        },
+        "fill": {
+         "type": "string"
+        }
+       }
+      }
+     ]
+    }
+   },
+   "floor": {
+    "type": "array",
+    "items": {
+     "anyOf": [
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "type",
+        "d",
+        "fill"
+       ],
+       "properties": {
+        "type": {
+         "type": "string",
+         "enum": [
+          "path"
+         ]
+        },
+        "d": {
+         "type": "string"
+        },
+        "fill": {
+         "type": "string"
+        }
+       }
+      },
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "type",
+        "cx",
+        "cy",
+        "rx",
+        "ry",
+        "fill"
+       ],
+       "properties": {
+        "type": {
+         "type": "string",
+         "enum": [
+          "ellipse"
+         ]
+        },
+        "cx": {
+         "type": "number"
+        },
+        "cy": {
+         "type": "number"
+        },
+        "rx": {
+         "type": "number"
+        },
+        "ry": {
+         "type": "number"
+        },
+        "fill": {
+         "type": "string"
+        }
+       }
+      },
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "type",
+        "x",
+        "y",
+        "w",
+        "h",
+        "fill"
+       ],
+       "properties": {
+        "type": {
+         "type": "string",
+         "enum": [
+          "rect"
+         ]
+        },
+        "x": {
+         "type": "number"
+        },
+        "y": {
+         "type": "number"
+        },
+        "w": {
+         "type": "number"
+        },
+        "h": {
+         "type": "number"
+        },
+        "fill": {
+         "type": "string"
+        }
+       }
+      },
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "type",
+        "points",
+        "fill"
+       ],
+       "properties": {
+        "type": {
+         "type": "string",
+         "enum": [
+          "polygon"
+         ]
+        },
+        "points": {
+         "type": "array",
+         "items": {
+          "type": "array",
+          "items": {
+           "type": "number"
+          }
+         }
+        },
+        "fill": {
+         "type": "string"
+        }
+       }
+      }
+     ]
+    }
+   }
+  }
+ }
+}

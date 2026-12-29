@@ -1,6 +1,6 @@
 import type { Palette, Story } from "../contracts";
 import type { Timeline } from "../state/timeline";
-import { backdropLayer, drawRain, H, W } from "./backdrops";
+import { backdropLayer, drawRain, H, paintingLayer, W } from "./backdrops";
 import { drawFigure, drawPlaces } from "./draw";
 import type { AssetMap, PreparedAsset } from "./sketch";
 
@@ -26,7 +26,14 @@ export function drawWide(ctx: Ctx, story: Story, assets: AssetMap, timeline: Tim
   ctx.globalAlpha = 1;
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
-  const layer = backdropLayer(timeline.scene.backdrop, story.palette, Math.min(1080, W * k));
+  const { painting } = timeline.scene;
+  if (painting) {
+    const layer = paintingLayer(painting, story.palette, left, w, Math.min(3, k));
+    const below = view.y + view.h - H;
+    if (below > 0) ctx.drawImage(layer, 0, layer.height - 3, layer.width, 2, left, H - 2, w, below + 4);
+    ctx.drawImage(layer, left, 0, w, H);
+  }
+  const layer = painting ? null : backdropLayer(timeline.scene.backdrop, story.palette, Math.min(1080, W * k));
   for (let i = Math.floor(left / W); i <= Math.floor((left + w) / W); i++) {
     ctx.save();
     ctx.translate(i * W, 0);
@@ -34,9 +41,11 @@ export function drawWide(ctx: Ctx, story: Story, assets: AssetMap, timeline: Tim
       ctx.translate(W, 0);
       ctx.scale(-1, 1);
     }
-    ctx.drawImage(layer, 0, 0, W + 0.6, H);
-    const below = view.y + view.h - H;
-    if (below > 0) ctx.drawImage(layer, 0, layer.height - 3, layer.width, 2, 0, H - 2, W + 0.6, below + 4);
+    if (layer) {
+      ctx.drawImage(layer, 0, 0, W + 0.6, H);
+      const below = view.y + view.h - H;
+      if (below > 0) ctx.drawImage(layer, 0, layer.height - 3, layer.width, 2, 0, H - 2, W + 0.6, below + 4);
+    }
     if (timeline.scene.backdrop === "rain") drawRain(ctx, timeline.reduced ? 0 : tMs, story.palette);
     ctx.restore();
   }

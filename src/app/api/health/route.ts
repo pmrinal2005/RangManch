@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { paintingOn } from "@/server/story";
 
 export const dynamic = "force-dynamic";
 
@@ -16,5 +17,13 @@ export async function GET() {
     }
   }
   // The app runs without a database (see src/server/store.ts), so it is reported, not fatal.
-  return Response.json({ ok: true, database, serverKey: Boolean(process.env.SARVAM_API_KEY?.trim()) });
+  const serverKey = Boolean(process.env.SARVAM_API_KEY?.trim());
+  const backdrops = paintingOn() ? "painted" : "preset";
+  // What a live host still needs before real visitors rely on it.
+  const notes = [
+    ...(serverKey ? [] : ["SARVAM_API_KEY is not set: only showcases and visitors' own keys work."]),
+    ...(database === "up" ? [] : ["No working DATABASE_URL: quotas, caches and the backdrop cap are per server instance."]),
+    ...(backdrops === "painted" ? ["Set BACKDROP_MODE=preset to switch painted backdrops off."] : []),
+  ];
+  return Response.json({ ok: true, database, serverKey, backdrops, notes });
 }

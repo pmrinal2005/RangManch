@@ -2,6 +2,7 @@
 // It checks plumbing (what the app sends, what it does with replies). It says
 // nothing about model quality and costs nothing.
 import { createServer } from "node:http";
+import { inflateSync } from "node:zlib";
 
 const LONG_RULE =
   "Before entering bay four after any leak, stop at the yellow line, tell the shift supervisor what you can see from there, wait until the area is declared clear on the board, and never step over the barrier tape or move the warning cones to take a shortcut.";
@@ -10,7 +11,8 @@ export const RULES = [
   { text: LONG_RULE, consequence: "" },
 ];
 
-const scene = (who, text, sourcePath = "") => ({ backdrop: "bazaar", actors: [{ id: who, action: "idle", mood: "happy" }], relations: [], focus: "wide", lines: [{ speakerId: who, text }], sourcePath });
+export const JUNGLE = "a thick jungle with tall trees, hanging vines and a pond";
+const scene = (who, text, sourcePath = "", setting = JUNGLE) => ({ setting, backdrop: "bazaar", actors: [{ id: who, action: "idle", mood: "happy" }], relations: [], focus: "wide", lines: [{ speakerId: who, text }], sourcePath });
 const entity = (id, kind, hero) => ({
   id,
   kind,
@@ -45,6 +47,59 @@ const drillSpine = {
   scene1: scene("worker", "There is a spill by the drum."),
 };
 
+/** A painting with one deliberately malformed shape, which must be dropped on its own. */
+export const painting = () => ({
+  sky: "#BFE3F2",
+  ground: "#8A6B3F",
+  horizon: 430,
+  celestial: [{ type: "ellipse", cx: 290, cy: 110, rx: 26, ry: 26, fill: "#F8D45C" }],
+  far: [{ type: "path", d: "M0 360 Q90 290 180 350 T360 330 L360 430 L0 430 Z", fill: "#6FA574" }],
+  mid: [
+    { type: "rect", x: 20, y: 250, w: 22, h: 180, fill: "#7A4F2B" },
+    { type: "ellipse", cx: 30, cy: 240, rx: 60, ry: 56, fill: "#2F7D45" },
+    { type: "rect", x: 310, y: 230, w: 24, h: 200, fill: "#7A4F2B" },
+    { type: "ellipse", cx: 322, cy: 224, rx: 66, ry: 60, fill: "#3C8A4E" },
+    { type: "polygon", points: [[120, 430], [170, 370], [220, 430]], fill: "#4C9A57" },
+    { type: "ellipse", cx: 9000, cy: 1, rx: -4, ry: 2, fill: "not-a-colour" },
+  ],
+  floor: [{ type: "ellipse", cx: 180, cy: 560, rx: 90, ry: 24, fill: "#5FA8C9" }],
+});
+
+const who = (name, hero, kind = "creature") => ({ ...entity(name, kind, hero), confusablesEn: ["tree", "fish", "house", "kettle"] });
+export const CAST = ["lion", "monkey", "elephant", "tiger", "dog", "rabbit", "crow"];
+
+/** Is this the peacock's picture? Looks for its blue in an 8-bit RGBA or RGB PNG. */
+function looksLikePeacock(dataUrl) {
+  try {
+    const png = Buffer.from(dataUrl.split(",")[1], "base64");
+    const width = png.readUInt32BE(16);
+    const bpp = png[25] === 6 ? 4 : 3;
+    const idat = [];
+    for (let at = 8; at < png.length; at += png.readUInt32BE(at) + 12) if (png.toString("ascii", at + 4, at + 8) === "IDAT") idat.push(png.subarray(at + 8, at + 8 + png.readUInt32BE(at)));
+    const raw = inflateSync(Buffer.concat(idat));
+    const stride = width * bpp;
+    let prior = Buffer.alloc(stride);
+    let blue = 0;
+    for (let at = 0; at < raw.length; at += stride + 1) {
+      const filter = raw[at];
+      const row = Buffer.from(raw.subarray(at + 1, at + 1 + stride));
+      for (let i = 0; i < stride; i++) {
+        const a = i >= bpp ? row[i - bpp] : 0;
+        const b = prior[i];
+        const c = i >= bpp ? prior[i - bpp] : 0;
+        const p = a + b - c;
+        const paeth = Math.abs(p - a) <= Math.abs(p - b) && Math.abs(p - a) <= Math.abs(p - c) ? a : Math.abs(p - b) <= Math.abs(p - c) ? b : c;
+        row[i] = (row[i] + [0, a, b, (a + b) >> 1, paeth][filter]) & 255;
+      }
+      for (let i = 0; i < stride; i += bpp) if (Math.abs(row[i] - 37) < 14 && Math.abs(row[i + 1] - 99) < 14 && Math.abs(row[i + 2] - 184) < 14) blue++;
+      prior = row;
+    }
+    return blue > 500;
+  } catch {
+    return false;
+  }
+}
+
 const drawing = (tag) => ({
   viewBox: [0, 0, 100, 100],
   parts: [{ name: tag, z: 0, pivot: [50, 90], motion: "idle", shapes: [{ type: "ellipse", cx: 50, cy: 60, rx: 30, ry: 34, fill: tag === "repaired" ? "accent" : "primary" }] }],
@@ -75,7 +130,7 @@ async function formOf(req, body) {
   return new Response(body, { headers: { "content-type": req.headers["content-type"] } }).formData();
 }
 
-function decision(model, q, key, body) {
+function decision(model, q, key, body, state = {}) {
   if (q.type === "noul") {
     if (key === "breaks") return { noul: String(body.state.answerEn).includes("MOCK-VETO") ? 0.9 : 0.05 };
     if (/Is the translation correct/.test(q.instructions)) return { noul: / Translation: ".*WRONG/.test(q.instructions) ? 0.1 : 0.95 };
@@ -94,8 +149,11 @@ function decision(model, q, key, body) {
   } else if (key === "language") pick = "en";
   else if (model === "clef") {
     // The peacock fails the blind test (read as a tree), everything else passes.
-    const failing = ids.find((i) => q.criteria[i] === "peacock");
-    pick = failing ? ids.find((i) => q.criteria[i] === "tree") : ids.find((i) => q.criteria[i] === "crow");
+    // Cast-mates are offered too, so the subject comes from the test or the picture.
+    const target = state.clefTarget ?? (looksLikePeacock(body.images[0]) ? "peacock" : "crow");
+    if (state.clefAnswer) return state.clefAnswer(ids, q.criteria);
+    const seen = target === "peacock" ? "tree" : target;
+    pick = ids.find((i) => q.criteria[i] === seen) ?? ids[0];
   }
   return { choice: pick, probabilities: Object.fromEntries(ids.map((i) => [i, i === pick ? p : (1 - p) / (ids.length - 1)])) };
 }
@@ -169,8 +227,19 @@ export function startMock(port) {
           const system = json.messages[0].content;
           const user = json.messages[1].content;
           let out;
-          if (json.response_format.json_schema?.name === "drawing") out = drawing(user.includes("mistaken for \"") ? "repaired" : "first");
+          if (json.response_format.json_schema?.name === "backdrop") {
+            await new Promise((r) => setTimeout(r, state.paintDelay ?? 0));
+            out = state.brokenPaint || user.includes("MOCK-BROKEN") ? { sky: "blue" } : user.includes("MOCK-SPARSE") ? { ...painting(), mid: painting().mid.slice(0, 1) } : { ...painting(), sky: state.paintSky ?? painting().sky };
+          } else if (json.response_format.json_schema?.name === "drawing" && state.brokenDrawings) out = { parts: [] };
+          else if (json.response_format.json_schema?.name === "drawing") out = drawing(user.includes("mistaken for \"") ? "repaired" : "first");
           else if (system.startsWith("You name a short storybook")) out = { title: "Peacock and crow", brief: "A peacock and a crow." };
+          else if (system.includes("plan the whole story") && user.includes("MOCK-CAST"))
+            out = {
+              ...openSpine,
+              entities: [...CAST.map((n, i) => who(n, i < 2)), who("mango", false, "object")],
+              question: { ...openSpine.question, speakerId: "lion" },
+              scene1: { ...scene("lion", "The lion meets the monkey."), actors: ["lion", "monkey", "elephant", "mango"].map((id) => ({ id, action: "idle", mood: "happy" })) },
+            };
           else if (system.includes("plan the whole story")) out = system.includes("SAFETY DRILL") ? drillSpine : openSpine;
           else if (system.includes("TASK: write the twist ending")) {
             const who = user.includes("Rules from the page") ? "worker" : "crow";
@@ -188,15 +257,23 @@ export function startMock(port) {
           } else {
             const drill = user.includes("Rules from the page");
             const who = drill ? "worker" : "crow";
-            if (system.includes("write scenes 2 and 3"))
+            // Five distinct places in one story: one more than may be painted.
+            const at = (text, place) => scene(who, text, "", place);
+            if (state.manyPlaces)
+              out = system.includes("write scenes 2 and 3")
+                ? { scenes: [at("To the sea.", "a sandy beach with blue waves and a boat"), at("Into the hills.", "snowy mountains with pine forest")] }
+                : { safe: [at("Home again.", "MOCK-BROKEN desert with cactus"), at("All is well.", "MOCK-SPARSE city market stalls")], unsafe: [at("Oh no.", JUNGLE), at("We learned.", JUNGLE)] };
+            else if (system.includes("write scenes 2 and 3"))
               out = { scenes: [scene(who, drill ? "INVENTED: the drum will explode." : "The wheel came off."), scene(who, "Look at that wire.")] };
             else out = { safe: [scene(who, "We wait."), scene(who, "All is well.")], unsafe: [scene(who, "Oh no."), scene(who, "We learned.")] };
           }
-          return send({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify(out) } }] });
+          // A test may move the whole story elsewhere, so its painting is not already cached.
+          const content = JSON.stringify(out).replaceAll(JUNGLE, state.place ?? JUNGLE);
+          return send({ choices: [{ finish_reason: "stop", message: { content } }] });
         }
         if (path === "/v2/systemone") {
           const json = (entry.json = JSON.parse(body));
-          return send({ answers: Object.fromEntries(Object.entries(json.questions).map(([k, q]) => [k, decision(json.model, q, k, json)])) });
+          return send({ answers: Object.fromEntries(Object.entries(json.questions).map(([k, q]) => [k, decision(json.model, q, k, json, state)])) });
         }
         if (path === "/speech-to-text") {
           const form = await formOf(req, body);

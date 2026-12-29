@@ -10,6 +10,7 @@ import {
   LANG_CODES,
   AnswerResponse,
   AssetResponse,
+  BackdropResponse,
   BriefResponse,
   ChapterResponse,
   checkAssetRefs,
@@ -25,6 +26,7 @@ import {
   type Answer,
   type Extraction,
   type Lang,
+  type Painting,
   type Scene,
   type Slot,
   type Story,
@@ -34,6 +36,7 @@ import { HeardResponse, TwistResponse, type Asset } from "../contracts";
 import { Ambience } from "../audio/ambience";
 import { restoreSession, sessionOf } from "../api";
 import { verdictOfStep } from "../story/branch";
+import { MAX_PAINTINGS, samePlace } from "../story/setting";
 import { doodleEntity, placeDoodle, withDoodle } from "../story/doodle";
 import { WORDS } from "../story/words";
 import { cameraFor, moodOf } from "../story/mood";
@@ -69,6 +72,8 @@ import { exportBlock, heardKey } from "./transcript";
 import { buildTimeline, lineAt, nextGap, PRESENT, stillTimeline, type Timeline } from "./timeline";
 
 const HERO_DEADLINE = 10_000;
+/** The most the opening waits for its painted backdrop before showing the preset. */
+const PAINT_WAIT = 5_000;
 /** How long the composer says "Understanding your idea" before it grows into the stage. */
 const HANDOFF_MS = 480;
 const NEW_STORY = "/story/new";
@@ -165,6 +170,10 @@ export class StoryEngine {
   private endings: Partial<Record<string, [string, string]>> = {};
   private seen = new Set<string>();
   private lateRepairs = new Map<string, PreparedAsset>();
+  /** One entry per distinct location asked for in this story, with every wording that means it. */
+  private places: { text: string; keys: Set<string>; job: Promise<void>; painting?: Painting }[] = [];
+  /** Locations already shown with a preset, so their painting can fade in. */
+  private shownBare = new Set<string>();
   private still: StillSource | null = null;
   private lastLine: string | null = null;
   /** Scene requests still on their way. A language switch waits for them. */
@@ -206,8 +215,10 @@ export class StoryEngine {
     };
   };
   private dispatch(action: Action): boolean {
-    const next = reducer(this.state, action);
+    let next = reducer(this.state, action);
     if (next === this.state) return false;
+    // Scenes arriving again (a language switch, a revisit) keep their painted backdrops.
+    if (next.scenes !== this.state.scenes) next = { ...next, scenes: this.painted(next.scenes) };
     this.state = next;
     this.listeners.forEach((l) => l());
     return true;
@@ -374,6 +385,8 @@ export class StoryEngine {
     this.endings = {};
     this.seen.clear();
     this.lateRepairs.clear();
+    this.places = [];
+    this.shownBare.clear();
     this.clips.clear();
     this.waitingFor = null;
     this.still = null;
@@ -632,7 +645,12 @@ export class StoryEngine {
       });
     await first;
     const heroesIn = Promise.all(heroJobs);
-    await Promise.race([heroesIn, delay(Math.max(0, HERO_DEADLINE - (performance.now() - requestedAt)), signal)]);
+    const opening = this.state.scenes[this.state.slotScene["scene-1"] ?? ""];
+    await Promise.all([
+      Promise.race([heroesIn, delay(Math.max(0, HERO_DEADLINE - (performance.now() - requestedAt)), signal)]),
+      // A short wait for the opening backdrop. A late one joins at the next scene.
+      within(this.paintingFor(opening), PAINT_WAIT, undefined),
+    ]);
     if (signal.aborted) return;
     // Let the last hero finish drawing itself before the curtain.
     const lastArrival = Math.max(0, ...Object.values(this.timeline.arrivals).filter((v) => v > 0));
@@ -797,6 +815,63 @@ export class StoryEngine {
       byId[scene.id] = scene;
     }
     this.patch({ scenes: byId });
+    for (const scene of scenes) this.wantPainting(scene, story.id);
+  }
+
+  /* ---------- painted backdrops ---------- */
+
+  private placeOf(scene: Scene | undefined) {
+    const setting = scene?.setting;
+    return setting && this.places.find((p) => p.keys.has(setting.key));
+  }
+
+  private paintingFor(scene: Scene | undefined): Promise<void> {
+    return this.placeOf(scene)?.job ?? Promise.resolve();
+  }
+
+  /** Attaches known paintings to scenes, and learns those that saved stories bring with them. */
+  private painted(scenes: Record<string, Scene>): Record<string, Scene> {
+    let out = scenes;
+    for (const [id, scene] of Object.entries(scenes)) {
+      if (!scene.setting) continue;
+      const place = this.placeOf(scene);
+      if (scene.painting) {
+        if (!place) this.places.push({ text: scene.setting.text, keys: new Set([scene.setting.key]), job: Promise.resolve(), painting: scene.painting });
+      } else if (place?.painting) {
+        if (out === scenes) out = { ...scenes };
+        out[id] = { ...scene, painting: place.painting };
+      }
+    }
+    return out;
+  }
+
+  /** Asks for a location's painting once. Never holds anything up, and failure just keeps the preset. */
+  private wantPainting(scene: Scene, storyId: string) {
+    const { setting } = scene;
+    if (!setting || scene.painting || this.state.mode !== "open" || this.placeOf(scene)) return;
+    // A story saved without paintings keeps the art it was made with, even when it grows.
+    if (this.still && !this.places.length) return;
+    const near = this.places.find((p) => samePlace(p.text, setting.text));
+    if (near) {
+      near.keys.add(setting.key);
+      if (near.painting) this.patch({ scenes: { ...this.state.scenes } });
+      return;
+    }
+    if (this.places.length >= MAX_PAINTINGS) return;
+    const { signal } = this.session;
+    const place: (typeof this.places)[number] = { text: setting.text, keys: new Set([setting.key]), job: Promise.resolve() };
+    this.places.push(place);
+    const c = this.api("backdrop", { storyId, setting: setting.key });
+    place.job = call(c.path, c.body, BackdropResponse, { signal, timeoutMs: c.opts.timeoutMs })
+      .then(({ painting }) => {
+        if (signal.aborted) return;
+        place.painting = painting;
+        this.patch({ scenes: { ...this.state.scenes } });
+        this.mark(`backdrop: ${setting.text}`);
+        // A story already kept on this device gets the painting too.
+        if (this.savedId && !this.still) void this.writeRecord(this.savedId);
+      })
+      .catch(() => undefined);
   }
 
   private linesOf(scene: Scene): SpokenLine[] {
@@ -1011,6 +1086,9 @@ export class StoryEngine {
       this.patch({ assetTick: this.state.assetTick + 1 });
     }
     let scene = this.state.scenes[id];
+    // It missed this place's first showing: bring it in gently now.
+    const fadeBackdrop = Boolean(scene.painting && scene.setting && this.shownBare.delete(scene.setting.key));
+    if (!scene.painting && scene.setting) this.shownBare.add(scene.setting.key);
     const before = this.timeline.prelude ? undefined : this.timeline.mood;
     const slots = { ...this.state.slots };
     for (const s of SLOTS) if (slots[s] === "playing") slots[s] = "played";
@@ -1029,13 +1107,13 @@ export class StoryEngine {
       const asked = this.state.scenes[id].lines[0];
       if (asked) this.hear([heardKey(id, asked.id), ...(again ? [heardKey(id, q.reaskId)] : [])]);
       // The question has its own bubble, so it is not captioned twice.
-      this.timeline = { ...this.timelineFor(scene), captions: false, question: { asker: q.asker, tiltFrom: again ? 0 : undefined } };
+      this.timeline = { ...this.timelineFor(scene), fadeBackdrop, captions: false, question: { asker: q.asker, tiltFrom: again ? 0 : undefined } };
       this.rememberFork();
     } else {
       this.patch(patch);
       const verdict = this.state.answer?.verdict;
       const tone = slot.startsWith("ending") && (verdict === "safe" || verdict === "unsafe") ? verdict : undefined;
-      this.timeline = { ...this.timelineFor(scene), tone };
+      this.timeline = { ...this.timelineFor(scene), fadeBackdrop, tone };
     }
     this.patch({ soundMissing: this.player.deaf || this.timeline.lines.some((l) => !l.voiced) });
     this.lastLine = null;

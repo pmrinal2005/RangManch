@@ -1,5 +1,6 @@
-import type { Backdrop, Palette } from "../contracts";
+import type { Backdrop, Painting, Palette, Shape } from "../contracts";
 import { roundRect } from "./layout";
+import { shapeToPath } from "./sketch";
 
 /** Static background layers, painted in a 360 x 640 world. Flat colour, thick lines. */
 type Ctx = CanvasRenderingContext2D;
@@ -367,6 +368,108 @@ export function backdropLayer(kind: Backdrop, palette: Palette, pxWidth: number)
 /** Forgets every painted layer, so the next picture paints them afresh. */
 export function dropBackdrops() {
   cache.clear();
+  painted.clear();
+}
+
+/* ---------- story-matched paintings ---------- */
+
+const painted = new Map<string, HTMLCanvasElement>();
+const paintingSerial = new WeakMap<Painting, number>();
+let serial = 0;
+
+function paintShapes(ctx: Ctx, shapes: Shape[], palette: Palette) {
+  for (const s of shapes) {
+    const path = new Path2D(shapeToPath(s));
+    const filled = s.fill && s.fill !== "none";
+    if (filled) {
+      ctx.fillStyle = s.fill as string;
+      ctx.fill(path);
+    }
+    // Soft outlines: a darker edge of the same colour, so the backdrop never competes with the cast.
+    ctx.strokeStyle = s.stroke && s.stroke !== "ink" ? s.stroke : filled ? mix(s.fill as string, palette.ink, 0.35) : palette.ink;
+    ctx.lineWidth = s.sw ?? 1.6;
+    ctx.stroke(path);
+  }
+}
+
+/**
+ * The whole painting over any span of the stage: sky, hazed landmarks, then a
+ * floor band from the horizon down. Past its own 360 units the landmarks are
+ * mirrored, as posters already do; the sun or moon and the floor details appear
+ * only once.
+ */
+function paintPainting(ctx: Ctx, q: Painting, palette: Palette, left: number, width: number) {
+  const tiles = (shapes: Shape[]) => {
+    for (let i = Math.floor(left / W); i <= Math.floor((left + width) / W); i++) {
+      ctx.save();
+      ctx.translate(i * W, 0);
+      if (i % 2) {
+        ctx.translate(W, 0);
+        ctx.scale(-1, 1);
+      }
+      ctx.beginPath();
+      ctx.rect(-0.5, -10, W + 1, H + 20);
+      ctx.clip();
+      paintShapes(ctx, shapes, palette);
+      ctx.restore();
+    }
+  };
+  const haze = (alpha: number, y: number, h: number) => {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = q.sky;
+    ctx.fillRect(left, y, width, h);
+    ctx.restore();
+  };
+  ctx.fillStyle = q.sky;
+  ctx.fillRect(left, 0, width, H);
+  paintShapes(ctx, q.celestial, palette);
+  tiles(q.far);
+  haze(0.24, 0, q.horizon);
+  tiles(q.mid);
+  haze(0.18, 0, q.horizon);
+  ctx.fillStyle = q.ground;
+  ctx.fillRect(left, q.horizon, width, H - q.horizon);
+  ctx.fillStyle = mix(q.ground, palette.ink, 0.12);
+  ctx.fillRect(left, q.horizon + 100, width, H - q.horizon - 100);
+  ctx.strokeStyle = mix(q.ground, palette.ink, 0.45);
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(left, q.horizon);
+  ctx.lineTo(left + width, q.horizon);
+  ctx.stroke();
+  // Paths and ponds are one of a kind: mirrored, one lane would become three.
+  paintShapes(ctx, q.floor, palette);
+  haze(0.1, q.horizon, H - q.horizon);
+}
+
+export function paintingLayer(q: Painting, palette: Palette, left: number, width: number, pxPerUnit: number): HTMLCanvasElement {
+  let n = paintingSerial.get(q);
+  if (!n) paintingSerial.set(q, (n = ++serial));
+  const k = Math.min(3, Math.max(0.25, Math.ceil(pxPerUnit * 4) / 4));
+  const key = `${n}|${palette.ink}|${Math.round(left)}|${Math.round(width)}|${k}`;
+  const hit = painted.get(key);
+  if (hit && !hit.getContext("2d")?.isContextLost?.()) return hit;
+  painted.delete(key);
+  const c = document.createElement("canvas");
+  c.width = Math.ceil(width * k);
+  c.height = Math.ceil(H * k);
+  const ctx = c.getContext("2d", { willReadFrequently: true });
+  const forget = () => {
+    if (painted.get(key) === c) painted.delete(key);
+  };
+  c.addEventListener("contextlost", forget);
+  c.addEventListener("contextrestored", forget);
+  if (ctx) {
+    ctx.setTransform(k, 0, 0, k, -left * k, 0);
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    paintPainting(ctx, q, palette, left, width);
+  }
+  // These can be large (wide frames), so only a handful are held.
+  if (painted.size >= 8) painted.delete(painted.keys().next().value as string);
+  painted.set(key, c);
+  return c;
 }
 
 export function drawRain(ctx: Ctx, tMs: number, palette: Palette) {

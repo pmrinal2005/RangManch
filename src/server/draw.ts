@@ -1,10 +1,14 @@
 /**
  * Asset routing: people use the hand-built rig, drill equipment uses reviewed
- * drawings, everything else is generated once, validated and cached.
+ * drawings, everything else is generated once, validated and cached. In a
+ * creative story each subject gets its own colours and is told who else is in
+ * the cast; if it cannot be drawn twice running, the backup cast steps in.
  */
 import { FIXTURE_ASSETS } from "@/fixtures/assets";
 import { AssetSchema, type Asset } from "@/lib/contracts";
+import { BACKUP_CAST } from "@/lib/story/animals";
 import { toAsset } from "@/lib/story/drawing";
+import { drawingRequest, findSpecies, subjectColors, subjectSchema, subjectSystem } from "@/lib/story/species";
 import prompt from "./drawing-prompt.json";
 import { allEntities } from "./acts";
 import { rigFor } from "./people";
@@ -15,6 +19,9 @@ import type { PlannedEntity, Session } from "./story";
 
 /** Byte-identical on every call; the asset description goes last, in the user turn. */
 const SYSTEM = prompt.rules + prompt.examples;
+/** Creative stories: per-subject colours and three deliberately unlike body plans. Drills keep SYSTEM. */
+const SUBJECT_SYSTEM = subjectSystem(prompt, BACKUP_CAST);
+const SUBJECT_SCHEMA = subjectSchema(prompt.schema);
 
 /** Reviewed, hand-drawn equipment. Anything else safety-critical stays a labelled shape. */
 const EQUIPMENT: [RegExp, string][] = [
@@ -25,6 +32,13 @@ const EQUIPMENT: [RegExp, string][] = [
 const SAFETY_GEAR = /helmet|hard ?hat|mask|respirator|harness|lanyard|extinguisher|fire ?blanket|glove|goggle|\bboots?\b|ear ?(plug|muff)|shield|\bvest\b|apron|first.?aid|eye ?wash|life ?jacket|gauntlet|(protective|safety) ?(glasses|eye ?wear)|eye ?wear|hearing|ear ?defender|haz ?mat|chemical suit|breathing apparatus|hi.?vis|safety/i;
 
 const reviewedCopy = (libraryId: string, id: string): Asset => ({ ...FIXTURE_ASSETS[libraryId], id, reviewed: true });
+
+/** The hand-drawn stand-in for this animal, in its true (or requested) colours. */
+export function backupDrawing(e: PlannedEntity, id: string, idea = ""): Asset | null {
+  const species = findSpecies(e.nameEn)?.name;
+  if (!species || !BACKUP_CAST[species]) return null;
+  return AssetSchema.parse({ ...toAsset(BACKUP_CAST[species], id, e.nameEn), colors: subjectColors(e, idea), reviewed: true });
+}
 const libraryMatch = (e: PlannedEntity) => Object.keys(FIXTURE_ASSETS).find((k) => new RegExp(`\\b${k}\\b`, "i").test(e.nameEn));
 
 export async function makeAsset(key: Key, storyId: string, assetId: string, repair: boolean): Promise<Asset> {
@@ -39,19 +53,30 @@ export async function makeAsset(key: Key, storyId: string, assetId: string, repa
     if (SAFETY_GEAR.test(e.nameEn)) throw new Invalid("assetId:unreviewed-safety-equipment");
   }
   // Fallback plan if the drawing model fails the bake-off gate: set DRAW_MODE=library.
+  const open = session.mode === "open";
   if (process.env.DRAW_MODE === "library" && e.hero) {
+    const backup = open ? backupDrawing(e, assetId, session.idea) : null;
+    if (backup) return backup;
     const id = libraryMatch(e);
     if (!id) throw new Invalid("assetId:not-in-library");
     return reviewedCopy(id, assetId);
   }
 
-  const description = `Request: ${e.nameEn}. ${e.descriptionEn}. It must not be mistaken for: ${e.confusablesEn.slice(0, 4).join(", ")}. ${e.kind === "creature" ? "It is a living creature: give a face." : "It is an object: face is null."}`;
-  const hash = hashOf(DRAW_MODEL, prompt.version, { schema: 1 }, description);
+  // Who else must it not look like? People use the rig, so only creatures and things count.
+  const others = open ? allEntities(session).filter((x) => x.id !== assetId && x.kind !== "human") : undefined;
+  const description = drawingRequest(e, others, session.idea);
+  const version = open ? prompt.subjectVersion : prompt.version;
+  const hash = hashOf(DRAW_MODEL, version, { schema: open ? 2 : 1 }, description);
+  // Colours are applied here rather than trusted to the model, so cached JSON stays true to life too.
+  const build = (raw: unknown): Asset => {
+    const colors = open ? subjectColors(e, session.idea, (raw as { colors?: unknown } | null)?.colors) : undefined;
+    return AssetSchema.parse({ ...toAsset(raw, assetId, e.nameEn), ...(colors ? { colors } : {}) });
+  };
   if (!repair) {
     const hit = await cacheGet<unknown>(hash);
     if (hit) {
       await remember(storyId, assetId, hit);
-      return AssetSchema.parse(toAsset(hit, assetId, e.nameEn));
+      return build(hit);
     }
   }
 
@@ -73,13 +98,13 @@ export async function makeAsset(key: Key, storyId: string, assetId: string, repa
     const raw = await chatJson(key, {
       model: DRAW_MODEL,
       name: "drawing",
-      system: SYSTEM,
+      system: open ? SUBJECT_SYSTEM : SYSTEM,
       user: description + feedback,
-      schema: prompt.schema,
+      schema: open ? SUBJECT_SCHEMA : prompt.schema,
       maxTokens: 4096,
       temperature: 0.3,
     });
-    const asset = AssetSchema.parse(toAsset(raw, assetId, e.nameEn));
+    const asset = build(raw);
     // Shared cache: server-generated JSON only, unapproved until a person reviews it.
     // A repair prompted by the browser's own PNG stays in this session: an
     // untrusted image must not be able to change what other visitors get.
@@ -87,7 +112,11 @@ export async function makeAsset(key: Key, storyId: string, assetId: string, repa
     await remember(storyId, assetId, raw);
     return asset;
   } catch (err) {
-    if (err instanceof SarvamError || err instanceof QuotaExhausted) throw err;
+    if (err instanceof QuotaExhausted) throw err;
+    // Second failure: a charming hand-drawn animal beats a labelled shape.
+    const backup = repair && open ? backupDrawing(e, assetId, session.idea) : null;
+    if (backup) return backup;
+    if (err instanceof SarvamError) throw err;
     console.warn(`[rangmanch] drawing ${assetId} rejected: ${(err instanceof Error ? err.message : String(err)).slice(0, 120)}`);
     // 422, not 503: the client should repair once or use a labelled shape.
     throw new Invalid("drawing");

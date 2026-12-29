@@ -1,6 +1,8 @@
 // Drawing bake-off. Prints the estimate and does nothing without --yes.
 //   node scripts/bakeoff/run.mjs --round 1 --yes
 //   node scripts/bakeoff/run.mjs --round 2 --finalists sarvam-105b:two,gemma4:zero --yes
+// Look-alike check of the app's creative-story prompt, colours and species guide:
+//   node scripts/bakeoff/run.mjs --cast [--model deepseekv4.1-flash-1214] --yes
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { importTs, sarvam } from "../lib.mjs";
 
@@ -22,26 +24,44 @@ const SUBJECTS = {
   2: ["sitar", "hand pump", "school building", "crow", "dragon"],
 };
 
-const round = Number(arg("round") || 1);
-const runs =
-  round === 1
+// "two" and --cast send exactly what the app sends for a creative story.
+const species = await importTs("src/lib/story/species.ts");
+const { BACKUP_CAST } = await importTs("src/lib/story/animals.ts");
+const SYSTEM = species.subjectSystem(prompt, BACKUP_CAST);
+const SCHEMA = species.subjectSchema(prompt.schema);
+const CASTS = [
+  ["lion", "monkey", "elephant", "mango"],
+  ["tiger", "dog", "rabbit", "crow"],
+];
+const member = (nameEn) => ({ nameEn, kind: nameEn === "mango" ? "object" : "creature", descriptionEn: `a ${nameEn}`, confusablesEn: ["tree", "fish", "house", "kettle"] });
+
+const castRun = process.argv.includes("--cast");
+const round = castRun ? 3 : Number(arg("round") || 1);
+const castModel = arg("model") || process.env.DRAW_MODEL || "deepseekv4.1-flash-1214";
+if (castRun && !MODELS[castModel]) {
+  console.error(`Unknown model ${castModel}. Known: ${Object.keys(MODELS).join(", ")}`);
+  process.exit(1);
+}
+const runs = castRun
+  ? [[castModel, "two"]]
+  : round === 1
     ? Object.keys(MODELS).flatMap((m) => ["zero", "two"].map((mode) => [m, mode]))
     : arg("finalists").split(",").filter(Boolean).map((s) => s.split(":"));
 if (round === 2 && (runs.length !== 2 || runs.some(([m, mode]) => !MODELS[m] || !["zero", "two"].includes(mode)))) {
   console.error("Round 2 needs --finalists model:mode,model:mode (mode is zero or two).");
   process.exit(1);
 }
-const subjects = SUBJECTS[round];
+const subjects = castRun ? CASTS.flat() : SUBJECTS[round];
 
 let typical = 0;
 let worst = 0;
 for (const [m, mode] of runs) {
-  const tokensIn = mode === "two" ? 3200 : 1100;
+  const tokensIn = mode === "two" ? Math.ceil(SYSTEM.length / 3) + 300 : 1100;
   const c = MODELS[m];
   typical += (subjects.length * (tokensIn * c.in + (c.max_tokens === 8000 ? 4000 : 2000) * c.out)) / 1e6;
   worst += (subjects.length * (tokensIn * c.in + c.max_tokens * c.out)) / 1e6;
 }
-console.log(`Round ${round}: ${runs.length * subjects.length} calls, no retries. Estimate ${typical.toFixed(1)} credits (worst case ${worst.toFixed(1)}), at 1 credit = Rs 1.`);
+console.log(`${castRun ? "Cast check" : `Round ${round}`}: ${runs.length * subjects.length} calls, no retries. Estimate ${typical.toFixed(1)} credits (worst case ${worst.toFixed(1)}), at 1 credit = Rs 1.`);
 if (!process.argv.includes("--yes")) {
   console.log("Nothing was sent. Add --yes to spend it.");
   process.exit(0);
@@ -54,18 +74,20 @@ const results = (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : [])
 for (const [model, mode] of runs) {
   const c = MODELS[model];
   for (const subject of subjects) {
-    const row = { id: `${round}-${results.length}`, round, model, mode, subject, valid: false, seconds: 0, cost: 0, raw: null, asset: null, error: "" };
+    const mates = castRun ? CASTS.find((list) => list.includes(subject)).filter((n) => n !== subject) : [];
+    const request = castRun ? species.drawingRequest(member(subject), mates.map(member)) : `Request: ${subject}`;
+    const row = { id: `${round}-${results.length}`, round, model, mode, subject, cast: mates, valid: false, seconds: 0, cost: 0, raw: null, asset: null, error: "" };
     try {
       const r = await sarvam("/v2/chat/completions", {
         json: {
           model,
           messages: [
-            { role: "system", content: prompt.rules + (mode === "two" ? prompt.examples : "") },
-            { role: "user", content: `Request: ${subject}` },
+            { role: "system", content: mode === "two" ? SYSTEM : prompt.rules },
+            { role: "user", content: request },
           ],
           max_tokens: c.max_tokens,
           temperature: 0.3,
-          response_format: { type: "json_schema", json_schema: { name: "drawing", strict: true, schema: prompt.schema } },
+          response_format: { type: "json_schema", json_schema: { name: "drawing", strict: true, schema: mode === "two" ? SCHEMA : prompt.schema } },
           ...(c.reasoning_effort ? { reasoning_effort: c.reasoning_effort } : {}),
         },
       });
@@ -76,7 +98,8 @@ for (const [model, mode] of runs) {
       const choice = r.body.choices[0];
       if (choice.finish_reason === "length") throw new Error("truncated");
       row.raw = JSON.parse(choice.message.content.replace(/^\s*```(?:json)?|```\s*$/g, ""));
-      row.asset = toAsset(row.raw, `a${row.id}`, subject);
+      const colors = mode === "two" ? species.subjectColors({ nameEn: subject }, "", row.raw.colors) : undefined;
+      row.asset = { ...toAsset(row.raw, `a${row.id}`, subject), ...(colors ? { colors } : {}) };
       row.valid = true;
     } catch (e) {
       row.error = String(e.message).slice(0, 200);

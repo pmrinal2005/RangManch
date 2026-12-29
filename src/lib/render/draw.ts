@@ -4,7 +4,7 @@ import type { Entity, Emotion, Palette, Placement, Story } from "../contracts";
 import { FRAMES, type Frame } from "../format";
 import { composePlaces } from "./compose";
 import { assetBox, envelopeAt, lineAt, PRESENT, type TimedLine, type Timeline } from "../state/timeline";
-import { backdropLayer, drawRain, H, paintScenery, W } from "./backdrops";
+import { backdropLayer, drawRain, H, paintingLayer, paintScenery, W } from "./backdrops";
 import { layoutText, roundRect } from "./layout";
 import {
   applyMotion,
@@ -158,17 +158,18 @@ interface FigureState {
 /** Draws a prepared asset in its own coordinate space. */
 export function drawFigure(ctx: Ctx, p: PreparedAsset, palette: Palette, s: FigureState) {
   const seed = seedOf(p.asset.id);
+  const own = p.asset.colors ? { ...palette, ...p.asset.colors } : palette;
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
   p.parts.forEach((part, i) => {
     ctx.save();
     applyMotion(ctx, part, s.tMs, seed, s.still);
-    drawPart(ctx, part, i, p.parts.length, s.since, palette, s.still);
+    drawPart(ctx, part, i, p.parts.length, s.since, own, s.still);
     if (p.asset.face?.part === part.id) {
       const a = clamp01((s.since - SKETCH_MS * 0.72) / 240);
       if (a > 0) {
         ctx.globalAlpha *= a;
-        drawFace(ctx, p, palette, { emotion: s.emotion, open: s.open, tMs: s.tMs, seed, still: s.still });
+        drawFace(ctx, p, own, { emotion: s.emotion, open: s.open, tMs: s.tMs, seed, still: s.still });
       }
     }
     ctx.restore();
@@ -583,13 +584,37 @@ export function draw(ctx: Ctx, story: Story, assets: AssetMap, source: Timeline,
   };
   ctx.save();
   world();
-  if (tall) {
-    const layer = backdropLayer(scene.backdrop, p, ctx.canvas.width * 1.1);
-    if (!timeline.prelude) ctx.drawImage(layer, 0, layer.height - 3, layer.width, 2, 0, H - 2, W, LIFT + 6);
-    ctx.drawImage(layer, 0, 0, W, H);
-    if (scene.backdrop === "rain") drawRain(ctx, timeline.reduced ? 0 : tMs, p);
-  } else {
-    paintScenery(ctx, scene.backdrop, p, W / 2 - frame.w / 2, frame.w, frame.top, k * 1.1, timeline.reduced ? 0 : tMs);
+  const preset = () => {
+    if (tall) {
+      const layer = backdropLayer(scene.backdrop, p, ctx.canvas.width * 1.1);
+      if (!timeline.prelude) ctx.drawImage(layer, 0, layer.height - 3, layer.width, 2, 0, H - 2, W, LIFT + 6);
+      ctx.drawImage(layer, 0, 0, W, H);
+      if (scene.backdrop === "rain") drawRain(ctx, timeline.reduced ? 0 : tMs, p);
+    } else {
+      paintScenery(ctx, scene.backdrop, p, W / 2 - frame.w / 2, frame.w, frame.top, k * 1.1, timeline.reduced ? 0 : tMs);
+    }
+  };
+  if (!scene.painting || timeline.prelude) preset();
+  else {
+    // A painting that arrived late fades in over the preset it replaces.
+    const fade = timeline.fadeBackdrop && !timeline.reduced ? clamp01(tMs / 700) : 1;
+    if (fade < 1) preset();
+    ctx.save();
+    ctx.globalAlpha = fade;
+    const left = tall ? 0 : W / 2 - frame.w / 2 - 24;
+    const width = tall ? W : frame.w + 48;
+    const layer = paintingLayer(scene.painting, p, left, width, k * 1.1);
+    ctx.drawImage(layer, 0, layer.height - 3, layer.width, 2, left, H - 2, width, LIFT + 6);
+    ctx.drawImage(layer, left, 0, width, H);
+    ctx.restore();
+    if (scene.backdrop === "rain") {
+      for (let i = Math.floor(left / W); i <= Math.floor((left + width) / W); i++) {
+        ctx.save();
+        ctx.translate(i * W, 0);
+        drawRain(ctx, timeline.reduced ? 0 : tMs, p);
+        ctx.restore();
+      }
+    }
   }
   const places = [...scene.place].sort((a, b) => a.z - b.z);
   const asker = timeline.question?.asker;

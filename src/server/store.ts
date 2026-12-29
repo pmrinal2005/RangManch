@@ -220,6 +220,9 @@ export async function reserveCredits(own: boolean, credits: number): Promise<voi
   if (!(await take("global", "credits", credits, DAILY_CREDITS))) throw new QuotaExhausted();
 }
 
+/** Takes one of `limit` places under `scope`, atomically across server instances. */
+export const claim = (scope: string, limit: number) => take(scope, "stories", 1, limit);
+
 export async function reserveStory(req: Request, own: boolean): Promise<number> {
   if (own) return DAILY_STORIES;
   if (!(await take(ipScope(req), "stories", 1, DAILY_STORIES))) throw new QuotaExhausted();

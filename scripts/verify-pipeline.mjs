@@ -49,7 +49,9 @@ try {
   const asset = await post("asset", { storyId: id, assetId: "peacock" });
   check("hero drawing", asset.status === 200 && asset.body.asset.parts[0].id !== undefined, JSON.stringify(asset).slice(0, 200));
   const png = [new Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" }), "hero.png"];
+  mock.state.clefTarget = "peacock";
   const peacock = await post("clef-check", formOf({ storyId: id, assetId: "peacock", image: png }));
+  mock.state.clefTarget = "crow";
   const crow = await post("clef-check", formOf({ storyId: id, assetId: "crow", image: png }));
   check("Clef: unreadable hero fails, readable hero passes", peacock.body.ok === false && crow.body.ok === true, JSON.stringify([peacock.body, crow.body]));
   const clefSent = sent("/v2/systemone").filter((e) => e.json.model === "clef");

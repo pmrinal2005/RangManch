@@ -6,8 +6,8 @@
 import { charsOf, clamp, compose, DEPTH, emberCount, frac, glyphCount, makeEmber, makeGlyph, MARGIN, marginOf, SCRIPTS, smooth, yieldRadius, type Ember, type Glyph, type Script, type Tier } from "./field";
 import { driftSignals, onDriftSignal } from "./signals";
 
-/** "night" is the dark stage. "ink" is any paper page: Storybook Morning and the drill. */
-type Tone = "night" | "ink";
+/** "night" is the dark stage. "day" is any paper page in Light Mode. "ink" is the drill's paper page in Dark Mode. */
+type Tone = "night" | "day" | "ink";
 type Kind = "rest" | "hot";
 
 /**
@@ -28,7 +28,17 @@ const PALETTE = {
     restA: { tiny: [0.13, 0.115], medium: [0.11, 0.085], anchor: [0.07, 0.045] },
     hotA: { tiny: 0.72, medium: 0.7, anchor: 0.24 },
   },
+  /** Light Mode: a warm espresso letterpress ink, strong enough for thin strokes on cream. */
+  day: {
+    rest: "66,42,26",
+    hot: "46,26,12",
+    restA: { tiny: [0.24, 0.225], medium: [0.215, 0.19], anchor: [0.14, 0.11] },
+    hotA: { tiny: 0.5, medium: 0.48, anchor: 0.28 },
+  },
 } as const;
+
+/** The least a letter keeps while it passes under a larger one. Zero lets it vanish. */
+const OVERLAP_FLOOR: Record<Tone, number> = { night: 0, ink: 0, day: 0.65 };
 
 /** How far a letter leans towards the cursor (px) and tips its head (rad). */
 const LURE: Record<Tier, number> = { tiny: 16, medium: 22, anchor: 9 };
@@ -128,7 +138,7 @@ export function startDrift(canvas: HTMLCanvasElement): () => void {
       s.fillStyle = "rgba(255,138,61,0.7)";
       s.fillText(g.char, mid, mid);
       s.shadowBlur = halo * 0.22 * dpr;
-    } else if (tone === "ink") {
+    } else if (tone !== "night") {
       // Letterpress: a lit lower lip makes the ink look pressed into the paper.
       s.fillStyle = "rgba(255,255,255,0.95)";
       const lip = clamp(g.size * 0.05, 0.6, 1.8);
@@ -218,7 +228,9 @@ export function startDrift(canvas: HTMLCanvasElement): () => void {
   }
 
   function readTheme() {
-    tone = root.dataset.theme === "stage" || !root.dataset.theme ? "night" : "ink";
+    const theme = root.dataset.theme;
+    // Storybook is always light. The drill's "paper" is used by both modes, so there the mode decides.
+    tone = theme === "stage" || !theme ? "night" : theme === "storybook" || root.dataset.mode === "light" ? "day" : "ink";
     reduced = still.matches || root.dataset.motion === "reduce";
     canvas.dataset.tone = tone;
     canvas.dataset.still = String(reduced);
@@ -376,13 +388,15 @@ export function startDrift(canvas: HTMLCanvasElement): () => void {
     c.clearRect(0, 0, canvas.width, canvas.height);
     const ink = PALETTE[tone];
     const g1 = box ? gather : 0;
+    const floor = OVERLAP_FLOOR[tone];
 
     for (let i = 0; i < shownGlyphs; i++) {
       const g = glyphs[i];
       let x = g.x + g.ox;
       let y = g.y + g.oy;
       // Hovered and gathering letters are never hidden by the layering fade.
-      let show = g.clear + (1 - g.clear) * Math.max(g.heat, g1);
+      const clear = floor + (1 - floor) * g.clear;
+      let show = clear + (1 - clear) * Math.max(g.heat, g1);
       let warm = g.heat;
       let size = 1;
       if (g1 > 0.001) {

@@ -3,20 +3,43 @@
  * loop, pre-rendered sprites. It only listens to the window and never takes a
  * click, and it knows nothing about the story engine.
  */
-import { charsOf, clamp, emberCount, frac, glyphCount, makeEmber, makeGlyph, SCRIPTS, smooth, type Ember, type Glyph, type Script } from "./field";
+import { charsOf, clamp, compose, DEPTH, emberCount, frac, glyphCount, makeEmber, makeGlyph, MARGIN, marginOf, SCRIPTS, smooth, yieldRadius, type Ember, type Glyph, type Script, type Tier } from "./field";
 import { driftSignals, onDriftSignal } from "./signals";
 
 /** "night" is the dark stage. "ink" is any paper page: Storybook Morning and the drill. */
 type Tone = "night" | "ink";
 type Kind = "rest" | "hot";
 
+/**
+ * `rest` alphas run from the smallest to the largest letter of a tier, and only
+ * ever fall as letters grow: big shapes stay recessed watermarks. `hot` is the
+ * most a letter wakes under the cursor.
+ */
 const PALETTE = {
-  night: { rest: "226,190,148", hot: "255,142,62", restA: 0.4, anchorA: 0.26, hotA: 0.92 },
-  ink: { rest: "104,74,50", hot: "46,26,12", restA: 0.43, anchorA: 0.27, hotA: 0.84 },
+  night: {
+    rest: "226,190,148",
+    hot: "255,142,62",
+    restA: { tiny: [0.16, 0.145], medium: [0.135, 0.11], anchor: [0.085, 0.055] },
+    hotA: { tiny: 0.8, medium: 0.8, anchor: 0.3 },
+  },
+  ink: {
+    rest: "104,74,50",
+    hot: "46,26,12",
+    restA: { tiny: [0.13, 0.115], medium: [0.11, 0.085], anchor: [0.07, 0.045] },
+    hotA: { tiny: 0.72, medium: 0.7, anchor: 0.24 },
+  },
 } as const;
 
-/** Letters wrap this far outside the screen, so the jump is never seen. */
-const MARGIN = 56;
+/** How far a letter leans towards the cursor (px) and tips its head (rad). */
+const LURE: Record<Tier, number> = { tiny: 16, medium: 22, anchor: 9 };
+const LEAN: Record<Tier, number> = { tiny: 0.5, medium: 0.55, anchor: 0.16 };
+
+/** Device pixels the canvas may hold: enough for 1:1 sharpness on phones and most retina laptops. */
+const PIXEL_BUDGET = 8_500_000;
+/** A device that cannot hold about 45 fps at full sharpness falls back to this density. */
+const SLOW_DPR = 1.5;
+const SLOW_FRAME_MS = 22;
+const SAMPLE_FRAMES = 60;
 /** The shared current, in px per second: up and a little to the right. */
 const CURRENT_X = 4.2;
 const CURRENT_Y = -2.8;
@@ -45,7 +68,11 @@ export function startDrift(canvas: HTMLCanvasElement): () => void {
   let w = 0;
   let h = 0;
   let dpr = 1;
-  let scale = 1;
+  let compact = false;
+  let composed = "";
+  let dprCap = 3;
+  let frames = 0;
+  let spent = 0;
   let tone: Tone = "night";
   let reduced = false;
   const glyphs: Glyph[] = [];
@@ -57,7 +84,8 @@ export function startDrift(canvas: HTMLCanvasElement): () => void {
   let emberSprite: HTMLCanvasElement | null = null;
   let families: Record<Script, string> = { deva: "sans-serif", taml: "sans-serif", beng: "sans-serif", latn: "Georgia, serif" };
 
-  // How far the current has carried everything, as fractions of the field.
+  // How far the current has carried everything, as fractions of the field. Never
+  // wrapped here: each layer scales it first, so wrapping early would make it jump.
   let flowU = 0;
   let flowV = 0;
   let clock = 0;
@@ -80,9 +108,12 @@ export function startDrift(canvas: HTMLCanvasElement): () => void {
     const found = sprites.get(key);
     if (found) return found;
     const glow = tone === "night" && kind === "hot";
-    const side = Math.ceil(g.size * (glow ? 2.8 : 1.9));
+    // The halo stops growing with the letter, so a huge anchor never turns neon.
+    const halo = Math.min(g.size, 30);
     const image = document.createElement("canvas");
-    image.width = image.height = Math.ceil(side * dpr);
+    image.width = image.height = Math.ceil((g.size * 1.9 + (glow ? halo * 1.8 : 0)) * dpr);
+    // Whole device pixels, so the sprite is copied 1:1 and stays crisp.
+    const side = image.width / dpr;
     const s = image.getContext("2d") as CanvasRenderingContext2D;
     s.scale(dpr, dpr);
     s.textAlign = "center";
@@ -92,15 +123,16 @@ export function startDrift(canvas: HTMLCanvasElement): () => void {
     const rgb = PALETTE[tone][kind];
     if (glow) {
       // A warm halo like the one around the mic button, baked once.
-      s.shadowColor = "rgba(255,138,61,0.95)";
-      s.shadowBlur = g.size * 0.55 * dpr;
+      s.shadowColor = g.tier === "anchor" ? "rgba(255,138,61,0.6)" : "rgba(255,138,61,0.95)";
+      s.shadowBlur = halo * 0.55 * dpr;
       s.fillStyle = "rgba(255,138,61,0.7)";
       s.fillText(g.char, mid, mid);
-      s.shadowBlur = g.size * 0.22 * dpr;
+      s.shadowBlur = halo * 0.22 * dpr;
     } else if (tone === "ink") {
       // Letterpress: a lit lower lip makes the ink look pressed into the paper.
       s.fillStyle = "rgba(255,255,255,0.95)";
-      s.fillText(g.char, mid + 0.6, mid + 1.3);
+      const lip = clamp(g.size * 0.05, 0.6, 1.8);
+      s.fillText(g.char, mid + lip * 0.45, mid + lip);
     }
     s.fillStyle = `rgb(${rgb})`;
     s.fillText(g.char, mid, mid);
@@ -153,7 +185,7 @@ export function startDrift(canvas: HTMLCanvasElement): () => void {
     const nextW = canvas.clientWidth;
     const nextH = canvas.clientHeight;
     if (!nextW || !nextH) return;
-    const nextDpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const nextDpr = Math.max(1, Math.min(window.devicePixelRatio || 1, dprCap, Math.sqrt(PIXEL_BUDGET / (nextW * nextH))));
     if (nextDpr !== dpr) {
       sprites.clear();
       emberSprite = null;
@@ -164,14 +196,23 @@ export function startDrift(canvas: HTMLCanvasElement): () => void {
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
 
-    const nextScale = w < 600 ? 0.86 : w > 1900 ? 1.14 : 1;
-    if (nextScale !== scale) glyphs.length = 0;
-    scale = nextScale;
+    if (w < 600 !== compact) {
+      glyphs.length = 0;
+      sprites.clear();
+      composed = "";
+    }
+    compact = w < 600;
     shownGlyphs = glyphCount(w, h);
     shownEmbers = emberCount(w, h);
-    while (glyphs.length < shownGlyphs) glyphs.push(makeGlyph(glyphs.length, scale));
+    while (glyphs.length < shownGlyphs) glyphs.push(makeGlyph(glyphs.length, compact));
     while (embers.length < shownEmbers) embers.push(makeEmber(embers.length));
+    const shown = glyphs.slice(0, shownGlyphs);
+    if (composed !== `${w}x${h}`) {
+      composed = `${w}x${h}`;
+      compose(shown, w, h, compact);
+    }
     canvas.dataset.glyphs = String(shownGlyphs);
+    canvas.dataset.tiers = (["tiny", "medium", "anchor"] as const).map((t) => shown.filter((g) => g.tier === t).length).join("/");
     place();
     draw();
   }
@@ -189,8 +230,24 @@ export function startDrift(canvas: HTMLCanvasElement): () => void {
     const fh = h + MARGIN * 2;
     for (let i = 0; i < shownGlyphs; i++) {
       const g = glyphs[i];
-      g.x = frac(g.u + flowU) * fw - MARGIN + (reduced ? 0 : Math.sin(clock * g.rateX + g.phase) * g.swayX);
-      g.y = frac(g.v + flowV) * fh - MARGIN + (reduced ? 0 : Math.cos(clock * g.rateY + g.phase) * g.swayY);
+      const depth = DEPTH[g.tier];
+      const margin = marginOf(g.tier, compact);
+      g.x = frac(g.u + flowU * depth) * (w + margin * 2) - margin + (reduced ? 0 : Math.sin(clock * g.rateX + g.phase) * g.swayX);
+      g.y = frac(g.v + flowV * depth) * (h + margin * 2) - margin + (reduced ? 0 : Math.cos(clock * g.rateY + g.phase) * g.swayY);
+    }
+    // Layers glide past one another, so a small letter fades while it is under a bigger one.
+    for (let i = 0; i < shownGlyphs; i++) {
+      const g = glyphs[i];
+      g.clear = 1;
+      if (g.tier === "anchor") continue;
+      for (let j = 0; j < shownGlyphs; j++) {
+        const big = glyphs[j];
+        if (big.tier === "tiny" || big.tier === g.tier) continue;
+        const reach = yieldRadius(g.size, big.size);
+        const dx = g.x - big.x;
+        const dy = g.y - big.y;
+        if (Math.abs(dx) < reach && Math.abs(dy) < reach) g.clear = Math.min(g.clear, smooth((Math.hypot(dx, dy) / reach - 0.6) / 0.4));
+      }
     }
     for (let i = 0; i < shownEmbers; i++) {
       const e = embers[i];
@@ -221,7 +278,7 @@ export function startDrift(canvas: HTMLCanvasElement): () => void {
    * Where a letter is on its curved way from (x, y) into the mic box, and how much
    * of it is still showing. It dissolves as it meets the border.
    */
-  function path(x: number, y: number, p: number, trips: number) {
+  function path(x: number, y: number, p: number, trips: number, bulk = 0) {
     const b = box as Box;
     const dx = x - b.cx;
     const dy = y - b.cy;
@@ -244,7 +301,7 @@ export function startDrift(canvas: HTMLCanvasElement): () => void {
       x: px,
       y: py,
       // A letter that has arrived before fades back in at home.
-      alpha: smooth(outside / 64) * (1 - smooth((p - 0.86) / 0.14)) * (trips ? smooth(p / 0.14) : 1),
+      alpha: smooth(outside / (64 + bulk)) * (1 - smooth((p - 0.86) / 0.14)) * (trips ? smooth(p / 0.14) : 1),
       warmth: 0.45 + 0.55 * (1 - clamp(away / 620)),
     };
   }
@@ -266,8 +323,8 @@ export function startDrift(canvas: HTMLCanvasElement): () => void {
     // Resting places hold still while letters are away, so no path ever jumps.
     const pace = (1 - 0.6 * calm) * (1 - smooth(gather * 1.6));
     clock += dt * pace;
-    flowU = frac(flowU + (CURRENT_X * dt * pace) / (w + MARGIN * 2));
-    flowV = frac(flowV + (CURRENT_Y * dt * pace) / (h + MARGIN * 2));
+    flowU += (CURRENT_X * dt * pace) / (w + MARGIN * 2);
+    flowV += (CURRENT_Y * dt * pace) / (h + MARGIN * 2);
     place();
 
     const reach = clamp(Math.min(w, h) * 0.3, 130, 220);
@@ -280,12 +337,12 @@ export function startDrift(canvas: HTMLCanvasElement): () => void {
       const near = pointer.on && d < reach ? smooth(1 - d / reach) * soft * (1 - gather) : 0;
       g.heat += (near - g.heat) * (1 - Math.exp(-dt * (near > g.heat ? 7 : 2.4)));
       // A damped spring draws the letter a few pixels over and leans its head towards the warmth.
-      const lure = near && d > 1 ? (Math.min(d * 0.4, 22) * near) / d : 0;
+      const lure = near && d > 1 ? (Math.min(d * 0.4, LURE[g.tier]) * near) / d : 0;
       g.vx += ((dx * lure - g.ox) * 38 - g.vx * 11) * dt;
       g.vy += ((dy * lure - g.oy) * 38 - g.vy * 11) * dt;
       g.ox += g.vx * dt;
       g.oy += g.vy * dt;
-      const lean = near ? clamp(dx / (reach * 0.45), -1, 1) * 0.55 * Math.min(1, near * 1.6) : 0;
+      const lean = near ? clamp(dx / (reach * 0.45), -1, 1) * LEAN[g.tier] * Math.min(1, near * 1.6) : 0;
       g.vt += ((lean - g.tilt) * 34 - g.vt * 10) * dt;
       g.tilt += g.vt * dt;
 
@@ -324,23 +381,26 @@ export function startDrift(canvas: HTMLCanvasElement): () => void {
       const g = glyphs[i];
       let x = g.x + g.ox;
       let y = g.y + g.oy;
-      let show = 1;
+      // Hovered and gathering letters are never hidden by the layering fade.
+      let show = g.clear + (1 - g.clear) * Math.max(g.heat, g1);
       let warm = g.heat;
       let size = 1;
       if (g1 > 0.001) {
-        const way = path(g.x, g.y, g.p, g.trips);
+        const way = path(g.x, g.y, g.p, g.trips, Math.max(0, g.size - 28));
         x += (way.x - g.x) * g1;
         y += (way.y - g.y) * g1;
-        show = 1 + (way.alpha - 1) * g1;
-        warm = Math.max(warm, way.warmth * g1);
-        size = 1 - 0.2 * g1 * smooth(g.p);
+        show *= 1 + (way.alpha - 1) * g1;
+        warm = Math.max(warm, way.warmth * g1 * 0.75);
+        size = 1 - (g.tier === "anchor" ? 0.45 : 0.2) * g1 * smooth(g.p);
       }
-      if (show < 0.01 || x < -MARGIN || y < -MARGIN || x > w + MARGIN || y > h + MARGIN) continue;
-      const angle = g.rot + (reduced ? 0 : Math.sin(clock * g.rateY * 0.7 + g.phase) * 0.07) + g.tilt;
+      const margin = marginOf(g.tier, compact);
+      if (show < 0.01 || x < -margin || y < -margin || x > w + margin || y > h + margin) continue;
+      const angle = g.rot + (reduced ? 0 : Math.sin(clock * g.rateY * 0.7 + g.phase) * (g.tier === "anchor" ? 0.035 : 0.07)) + g.tilt;
       const cos = Math.cos(angle) * dpr * size;
       const sin = Math.sin(angle) * dpr * size;
       c.setTransform(cos, sin, -sin, cos, x * dpr, y * dpr);
-      const restA = (g.anchor ? ink.anchorA : ink.restA) * (1 - warm) * show;
+      const [small, large] = ink.restA[g.tier];
+      const restA = (small + (large - small) * g.rank) * (1 - warm) * show;
       if (restA > 0.004) {
         const s = sprite(g, "rest");
         c.globalAlpha = restA;
@@ -348,7 +408,7 @@ export function startDrift(canvas: HTMLCanvasElement): () => void {
       }
       if (warm > 0.008) {
         const s = sprite(g, "hot");
-        c.globalAlpha = ink.hotA * warm * show;
+        c.globalAlpha = ink.hotA[g.tier] * warm * show;
         c.drawImage(s.image, -s.side / 2, -s.side / 2, s.side, s.side);
       }
     }
@@ -371,8 +431,8 @@ export function startDrift(canvas: HTMLCanvasElement): () => void {
           warm = way.warmth * g1;
         }
         const flicker = reduced ? 0.8 : 0.72 + 0.28 * Math.sin(clock * (0.5 + e.depth) + e.phase);
-        const side = (9 + e.depth * 12) * (1 + warm * 0.35);
-        c.globalAlpha = clamp((0.45 + e.depth * 0.45 + warm * 0.3) * flicker * show);
+        const side = (6 + e.depth * 7) * (1 + warm * 0.35);
+        c.globalAlpha = clamp((0.2 + e.depth * 0.22 + warm * 0.3) * flicker * show);
         c.drawImage(spark, x - side / 2, y - side / 2, side, side);
       }
     }
@@ -383,8 +443,20 @@ export function startDrift(canvas: HTMLCanvasElement): () => void {
 
   function tick(now: number) {
     raf = requestAnimationFrame(tick);
-    const dt = Math.min(0.05, (now - last) / 1000);
+    const gap = now - last;
+    const dt = Math.min(0.05, gap / 1000);
     last = now;
+    // Long gaps are stalls elsewhere in the page, not the cost of painting.
+    if (dpr > SLOW_DPR && gap > 0 && gap < 250) {
+      spent += gap;
+      if (++frames === SAMPLE_FRAMES) {
+        if (spent / frames > SLOW_FRAME_MS) {
+          dprCap = SLOW_DPR;
+          resize();
+        }
+        frames = spent = 0;
+      }
+    }
     if (dt <= 0) return;
     step(dt);
     draw();

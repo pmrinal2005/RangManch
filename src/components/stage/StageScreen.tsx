@@ -7,6 +7,7 @@ import { useMedia } from "@/lib/hooks/useMedia";
 import { engine, useApp } from "@/lib/state/engine";
 import { isAsking, titleOf } from "@/lib/state/machine";
 import { PlayerBadges } from "../coop/CoOp";
+import { CompanionBar } from "../companion/CompanionBar";
 import { SavedStoryActions, WrapCard } from "../wrap/Wrap";
 import { LANGUAGE_NAMES, S } from "@/lib/strings";
 import { cx, IconButton } from "../common/Button";
@@ -163,6 +164,7 @@ export function StageScreen() {
       <div className="flex flex-1">
         <div className="flex min-w-0 flex-1 flex-col items-center gap-3 overflow-x-clip px-4 pb-6 pt-3 md:pb-4">
           <Stage onSource={drill ? src.show : undefined} />
+          {phase !== "done" && <CompanionBar className={cx("w-full", under)} />}
           <div className={cx("w-full", under, dim)}>
             <Timeline />
           </div>

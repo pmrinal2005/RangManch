@@ -27,6 +27,7 @@ export class StagePlayer {
   private base = 0;
   private pausedAt: number | null = null;
   private muted = false;
+  private volume = 1;
   private stuck = { ctxTime: -1, since: 0 };
   /** Only decodes, never plays, so it needs no tap. */
   private decoder: OfflineAudioContext | null = null;
@@ -44,7 +45,7 @@ export class StagePlayer {
     try {
       this.ctx = new Ctor();
       this.gain = this.ctx.createGain();
-      this.gain.gain.value = this.muted ? 0 : 1;
+      this.gain.gain.value = this.muted ? 0 : this.volume;
       this.gain.connect(this.ctx.destination);
     } catch {
       this.ctx = null;
@@ -196,7 +197,13 @@ export class StagePlayer {
 
   setMuted(muted: boolean) {
     this.muted = muted;
-    if (this.gain && this.ctx) this.gain.gain.setTargetAtTime(muted ? 0 : 1, this.ctx.currentTime, 0.02);
+    if (this.gain && this.ctx) this.gain.gain.setTargetAtTime(muted ? 0 : this.volume, this.ctx.currentTime, 0.02);
+  }
+
+  /** 0 to 1, for this device only (private rooms). */
+  setVolume(volume: number) {
+    this.volume = Math.min(1, Math.max(0, volume));
+    this.setMuted(this.muted);
   }
 
   private stopSources() {

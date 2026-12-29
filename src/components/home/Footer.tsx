@@ -1,6 +1,7 @@
 "use client";
 import { engine } from "@/lib/state/engine";
 import { LINKS, S } from "@/lib/strings";
+import { AppLink } from "../shell/AppLink";
 import { BrandMark } from "../shell/BrandMark";
 
 const ITEM = "press inline-flex min-h-11 items-center rounded-btn px-2.5 text-meta font-semibold text-text-2 hover:text-text";
@@ -26,6 +27,11 @@ export function Footer() {
             </button>
           </li>
         ))}
+        <li>
+          <AppLink href="/room" className={ITEM}>
+            Invite friends
+          </AppLink>
+        </li>
         <li>
           <a href={LINKS.feedback} target="_blank" rel="noreferrer" className={ITEM}>
             {S.nav.feedback}

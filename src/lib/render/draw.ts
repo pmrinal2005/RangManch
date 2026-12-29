@@ -470,6 +470,13 @@ function drawCaption(ctx: Ctx, story: Story, assets: AssetMap, tl: Timeline, tMs
     ctx.fillStyle = p.light;
     ctx.fillRect(tx - 9, y + h - 6, 18, 6.5);
   }
+  if (line.kind === "rule") {
+    // Under the name tag, so the tag stays readable.
+    roundRect(ctx, x - 4, y - 4, w + 8, h + 8, 21);
+    ctx.strokeStyle = "#ddf34a";
+    ctx.lineWidth = 4;
+    ctx.stroke();
+  }
   // Who is speaking: name and colour. The narrator has a tag and border of their own.
   const voice = speakerOf(story, line.who);
   if (voice.narrator) {
@@ -491,12 +498,30 @@ function drawCaption(ctx: Ctx, story: Story, assets: AssetMap, tl: Timeline, tMs
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
   ctx.fillText(voice.name, x + 22, y - th * 0.06);
-  ctx.font = font;
+  ctx.font = line.kind === "lead" ? `italic ${font}` : font;
   ctx.fillStyle = p.ink;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   block.lines.forEach((l, i) => ctx.fillText(l, x + w / 2, y + 10 + block.lineHeight * (i + 0.5)));
+  if (line.kind === "rule") drawRuleMarks(ctx, tl.font, line.tag ?? "", x, y, w, h, tag);
   ctx.restore();
+}
+
+/** Frames the page's own words as a quotation, with its rule number. The words themselves are unchanged. */
+function drawRuleMarks(ctx: Ctx, family: string, label: string, x: number, y: number, w: number, h: number, size: number) {
+  ctx.fillStyle = "#c2410c";
+  ctx.font = `800 ${size * 2}px Georgia, serif`;
+  ctx.textAlign = "center";
+  ctx.fillText("“", x - 2, y + h * 0.6);
+  ctx.fillText("”", x + w + 2, y + h * 0.75);
+  ctx.font = `800 ${size * 0.85}px ${family}`;
+  const tw = ctx.measureText(label).width + 18;
+  const th = size * 1.5;
+  roundRect(ctx, x + w / 2 - tw / 2, y + h - th * 0.3, tw, th, th / 2);
+  ctx.fillStyle = "#ddf34a";
+  ctx.fill();
+  ctx.fillStyle = "#14160a";
+  ctx.fillText(label, x + w / 2, y + h + th * 0.22);
 }
 
 function drawPrelude(ctx: Ctx, tl: Timeline, tMs: number) {

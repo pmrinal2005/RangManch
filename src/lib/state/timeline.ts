@@ -14,6 +14,9 @@ export interface TimedLine {
   /** Loudness 0..1, one value every ENVELOPE_STEP ms. Drives the mouth. */
   envelope: number[];
   voiced: boolean;
+  /** Safety drill only: a character's intro, or the page's exact rule. */
+  kind?: "lead" | "rule";
+  tag?: string;
 }
 
 export interface Timeline {

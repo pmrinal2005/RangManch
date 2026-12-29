@@ -9,6 +9,7 @@ import { isAsking } from "@/lib/state/machine";
 import { S } from "@/lib/strings";
 import { ACCEPTED_TYPES, MAX_PAGE_BYTES } from "@/lib/upload";
 import { cx } from "../common/style";
+import { introsOn } from "@/lib/companion/banter";
 import { AppLink } from "../shell/AppLink";
 import { ThemeToggle } from "../shell/ThemeToggle";
 import { MenuButton, StatePill } from "../shell/TopNav";
@@ -41,6 +42,29 @@ function NumberedCard({ n, title, aside, ref, className, children }: { className
       </header>
       {children}
     </section>
+  );
+}
+
+/** Optional: pure rule-only reading when switched off. Rules are identical either way. */
+function IntrosToggle() {
+  const [on, setOn] = useState(introsOn);
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      title="Character intros before each rule"
+      aria-label="Character intros"
+      onClick={() => {
+        setOn(!on);
+        engine.setIntros(!on);
+      }}
+      className={cx("press flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-meta font-bold", on ? "border-focus bg-surface-2 text-text" : "border-line-strong text-text-2")}
+    >
+      <span aria-hidden className={cx("size-2.5 rounded-full", on ? "bg-focus" : "bg-line-strong")} />
+      <span className="max-sm:hidden">Character intros</span>
+      <span className="sm:hidden">Intros</span>
+    </button>
   );
 }
 
@@ -203,6 +227,7 @@ export default function DrillScreen() {
                 <InlineRename value={projectName ?? brief?.title ?? ""} onSave={(n) => engine.rename(n)} className="flex-1">
                   <p className="min-w-0 truncate text-body font-bold">{projectName ?? brief?.title ?? S.drill.title}</p>
                 </InlineRename>
+                <IntrosToggle />
                 <ScreenSwitcher />
               </div>
               <div className="ds-step w-full">

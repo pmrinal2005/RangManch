@@ -11,6 +11,7 @@ import { applyTheme } from "@/lib/theme";
 import { ErrorBoundary } from "../common/ErrorBoundary";
 import { Toasts } from "../common/Toast";
 import { StudioLayers } from "../StudioLayers";
+import { Companions } from "../companion/Companions";
 import { AksharaDrift } from "./AksharaDrift";
 import { Dialogs } from "./Dialogs";
 import { MobileDrawer } from "./MobileDrawer";
@@ -59,6 +60,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <MobileDrawer open={menuOn === path} onOpenChange={(o) => setMenuOn(o ? path : null)} />
           <Dialogs />
           <StudioLayers />
+          <Companions />
           <Toasts />
         </MenuContext.Provider>
       </Tooltip.Provider>

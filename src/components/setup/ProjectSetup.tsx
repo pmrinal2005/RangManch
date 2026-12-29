@@ -1,5 +1,6 @@
 "use client";
 import { AudioLines, Play } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { LENGTH_PLAN, LENGTHS, MAX_NAME, preferredAspect, rememberAspect, scenesIn, type Length } from "@/lib/format";
 import { LANG_CODES, type Lang } from "@/lib/contracts";
@@ -153,6 +154,9 @@ export function ProjectSetup({ kind, subtitle, onStart, onCancel }: { kind: Setu
                 ))}
               </div>
             )}
+            <Link href="/room" onClick={onCancel} className="press mt-2 inline-flex min-h-11 items-center text-meta font-bold text-focus underline">
+              Friends far away? Invite them to a private room
+            </Link>
           </fieldset>
         )}
         <AspectPicker value={aspect} onChange={setAspect} />

@@ -8,6 +8,9 @@ import { ReelButton } from "../reel/ReelButton";
 import { ComicDialog } from "./ComicDialog";
 import { Debrief } from "./Debrief";
 import { StoryMap } from "./StoryMap";
+import { Drama } from "lucide-react";
+import { overlay } from "@/lib/companion/overlay";
+import { CompanionBar } from "../companion/CompanionBar";
 
 /** The post-story extras: commentary or debrief, the story map and the comic. */
 export function WrapActions({ className }: { className?: string }) {
@@ -18,6 +21,7 @@ export function WrapActions({ className }: { className?: string }) {
   const close = () => setOpen(null);
   const look = "!min-h-[52px] !flex-col !gap-0.5 !px-1 !text-tiny";
   return (
+    <>
     <div className={cx("grid grid-flow-col auto-cols-fr gap-2", className)}>
       <Button className={look} icon={mode === "drill" ? <ShieldCheck size={16} aria-hidden /> : <Clapperboard size={16} aria-hidden />} onClick={() => setOpen("debrief")}>
         {mode === "drill" ? "Safety Debrief" : "Commentary"}
@@ -30,10 +34,18 @@ export function WrapActions({ className }: { className?: string }) {
       <Button className={look} icon={<BookOpen size={16} aria-hidden />} onClick={() => setOpen("comic")}>
         Export Comic
       </Button>
+      {/* A drill keeps one row, so its single screen stays unscrolled. */}
+      {mode === "drill" && (
+        <Button className={look} icon={<Drama size={16} aria-hidden />} onClick={() => overlay.open({ kind: "green", who: null })}>
+          Green Room
+        </Button>
+      )}
       {open === "debrief" && <Debrief onClose={close} onMap={map ? () => setOpen("map") : undefined} />}
       {open === "map" && <StoryMap onClose={close} />}
       {open === "comic" && <ComicDialog onClose={close} />}
     </div>
+    {mode === "open" && <CompanionBar className="mt-2" />}
+    </>
   );
 }
 

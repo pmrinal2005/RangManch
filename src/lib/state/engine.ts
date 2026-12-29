@@ -69,6 +69,11 @@ import {
   type SlotStatus,
 } from "./machine";
 import { exportBlock, heardKey } from "./transcript";
+import { decorate, introsOn, isLead, leadId, saveIntros, type Lead } from "../companion/banter";
+import { sayBytes } from "../companion/api";
+import { isWoven, weave, type Change } from "../companion/weave";
+import { whispers } from "../companion/whispers";
+import { z } from "zod";
 import { buildTimeline, lineAt, nextGap, PRESENT, stillTimeline, type Timeline } from "./timeline";
 
 const HERO_DEADLINE = 10_000;
@@ -205,6 +210,20 @@ export class StoryEngine {
   /** The voice changed while paused: the scene starts again on resume. */
   private restartOnResume = false;
 
+  /** Goes up with every new run, so companion memory never leaks between stories. */
+  run = 0;
+  /** Safety Drill character intros that passed the checks, by rule id. */
+  private leads = new Map<string, Lead>();
+  private leadJob: Promise<void> | null = null;
+  intros = true;
+  /** The beat being rewritten for a whisper. The stage holds if it gets there first. */
+  private weaving: { slot: Slot; sig: string } | null = null;
+  /** Woven scene id -> the scene it came from and the cues it acts on. */
+  private woven = new Map<string, { from: string; sig: string; acted: { who: string; cue: string; nod: string }[] }>();
+  private weaveSeq = 0;
+  /** A request that failed is not retried until the cue (or the beat) changes. */
+  private weaveFailed = "";
+
   /* ---------- store ---------- */
 
   get = () => this.state;
@@ -218,7 +237,7 @@ export class StoryEngine {
     let next = reducer(this.state, action);
     if (next === this.state) return false;
     // Scenes arriving again (a language switch, a revisit) keep their painted backdrops.
-    if (next.scenes !== this.state.scenes) next = { ...next, scenes: this.painted(next.scenes) };
+    if (next.scenes !== this.state.scenes) next = { ...next, scenes: this.withIntros(this.painted(next.scenes), next) };
     this.state = next;
     this.listeners.forEach((l) => l());
     return true;
@@ -252,6 +271,8 @@ export class StoryEngine {
       if (this.generating) e.preventDefault();
     };
     online();
+    this.intros = introsOn();
+    whispers.subscribe(() => this.weaveNext());
     this.applySettings();
     const unsettle = settings.subscribe(() => this.applySettings());
     window.addEventListener("online", online);
@@ -376,6 +397,13 @@ export class StoryEngine {
 
   /** Aborts every request, stops audio and clears the stage. */
   reset(note: string | null = null) {
+    this.run++;
+    this.leads.clear();
+    this.leadJob = null;
+    this.weaving = null;
+    this.woven.clear();
+    this.weaveFailed = "";
+    whispers.reset();
     clearTimeout(this.pushTimer);
     this.session.abort();
     this.session = new AbortController();
@@ -599,6 +627,7 @@ export class StoryEngine {
       assetStatus: Object.fromEntries(order.map((id) => [id, "queued"])),
       slots: { ...IDLE_SLOTS, "scene-1": "drawing" },
     });
+    if (story.mode === "drill") this.leadJob = this.loadIntros(story, signal);
     const xs = heroes.length === 1 ? [180] : heroes.length === 2 ? [114, 250] : [80, 180, 286];
     if (!this.timeline.prelude?.title) this.showTitle(this.state.projectName ?? story.title, story.brief, story.language);
     this.timeline = {
@@ -650,6 +679,8 @@ export class StoryEngine {
       Promise.race([heroesIn, delay(Math.max(0, HERO_DEADLINE - (performance.now() - requestedAt)), signal)]),
       // A short wait for the opening backdrop. A late one joins at the next scene.
       within(this.paintingFor(opening), PAINT_WAIT, undefined),
+      // Intros never hold the curtain for long: a late one joins a later scene.
+      within(this.leadJob ?? Promise.resolve(), 3_500, undefined),
     ]);
     if (signal.aborted) return;
     // Let the last hero finish drawing itself before the curtain.
@@ -800,6 +831,7 @@ export class StoryEngine {
     if (this.state.slots[slot] === "drawing") this.setSlot(slot, "ready");
     this.mark(`${slot} ready`);
     if (this.waitingFor === slot) this.enter(slot);
+    this.weaveNext();
     return scene.id;
   }
 
@@ -1017,7 +1049,7 @@ export class StoryEngine {
         if (this.clips.get(key)) return;
         let clip: Clip | null = null;
         try {
-          const job = () => (still ? still.audio(line.id, lang as Lang) : this.requestVoice(line, story, lang as Lang, quiet));
+          const job = () => (still ? (isWoven(line.id) ? this.sayLine(line, story, lang as Lang) : still.audio(line.id, lang as Lang)) : this.requestVoice(line, story, lang as Lang, quiet));
           // A finished story only plays a recording: six seconds is plenty. With no key
           // a showcase must stay silent and free, so it gets no live voice either.
           const budget = !still || getApiKey() ? 25_000 : 6_000;
@@ -1067,13 +1099,22 @@ export class StoryEngine {
     }
     for (const id of Object.keys(this.assets)) if (!(id in arrivals)) arrivals[id] = PRESENT;
     const { captionSize, reduced, frame } = this.look();
-    return { ...buildTimeline(scene, story, clips, { font: stageFont(lang), arrivals, reduced, captions: this.state.captions }), lang, captionSize, frame };
+    const built = buildTimeline(scene, story, clips, { font: stageFont(lang), arrivals, reduced, captions: this.state.captions });
+    const rules = this.state.mode === "drill" && this.state.origin === "live" ? (this.state.source?.rules ?? []) : [];
+    const lines = built.lines.map((l) => {
+      if (!rules.length) return l;
+      if (isLead(l.id)) return { ...l, kind: "lead" as const };
+      const rule = scene.lines.find((x) => x.id === l.id)?.sourcePath;
+      const n = rules.findIndex((r) => r.id === rule);
+      return n >= 0 && scene.slot.startsWith("scene-") ? { ...l, kind: "rule" as const, tag: `Rule ${n + 1} of ${rules.length} · exact words` } : l;
+    });
+    return { ...built, lines, lang, captionSize, frame };
   }
 
   private enter(slot: Slot) {
     const id = this.state.slotScene[slot];
     const status = this.state.slots[slot];
-    if (!id || status === "waiting" || status === "drawing") {
+    if (!id || status === "waiting" || status === "drawing" || this.weaving?.slot === slot) {
       // Hold the last frame. The clock keeps running, so everyone keeps breathing.
       this.waitingFor = slot;
       this.patch({ holding: true });
@@ -1133,6 +1174,152 @@ export class StoryEngine {
     }, 450);
     const mood = moodOf(scene, this.state.mode, slot, this.state.outcome?.verdict);
     this.timeline = { ...this.timeline, mood, moodFrom: before ?? mood, camera: cameraFor(scene, this.state.mode, slot, mood) };
+    const made = this.woven.get(scene.id);
+    if (made && made.sig !== "played") {
+      made.sig = "played";
+      whispers.played(made.acted);
+    }
+    queueMicrotask(() => this.weaveNext());
+  }
+
+  /* ---------- stage whisper ---------- */
+
+  /** The first beat still ahead of the audience. The question itself is never rewritten. */
+  private nextBeat(): Slot | null {
+    const { phase, slot, slots, slotScene, mode } = this.state;
+    if (mode !== "open" || phase === "home" || phase === "done" || isLoading(phase)) return null;
+    const ahead = SLOTS.slice(SLOTS.indexOf(slot) + 1).filter((s) => s !== "question");
+    return ahead.find((s) => slotScene[s] && slots[s] === "ready") ?? null;
+  }
+
+  /** Rewrites the next beat for the armed whispers, or puts it back when they are withdrawn. */
+  weaveNext() {
+    if (this.weaving || this.state.translating) return;
+    const slot = this.nextBeat();
+    const { story, scenes, slotScene, language, brief } = this.state;
+    if (!slot || !story || !language) return;
+    const id = slotScene[slot]!;
+    const made = this.woven.get(id);
+    const original = scenes[made?.from ?? id];
+    if (!original) return;
+    const armed = whispers.armed().filter((w) => story.entities.some((e) => e.id === w.who));
+    const sig = armed.length ? `${original.id}|${JSON.stringify(armed)}` : "";
+    if ((made?.sig ?? "") === sig) return;
+    // A beat that has already been performed stays as it was performed.
+    if (!sig && made?.sig === "played") return;
+    if (sig && sig === this.weaveFailed) return;
+    if (!sig) {
+      this.patch({ slotScene: { ...slotScene, [slot]: original.id } });
+      return;
+    }
+    const job = { slot, sig };
+    this.weaving = job;
+    whispers.setWeaving(true);
+    const { signal } = this.session;
+    const nameOf = (who: string) => story.entities.find((e) => e.id === who)?.nameLocal ?? "Narrator";
+    const soFar = SLOTS.slice(0, SLOTS.indexOf(slot)).flatMap((s) => scenes[slotScene[s] ?? ""]?.lines.map((l) => `${nameOf(l.who)}: ${l.text}`) ?? []);
+    const Out = z.object({ changes: z.array(z.object({ who: z.string(), text: z.string(), emotion: z.enum(["neutral", "happy", "worried", "surprised"]), nod: z.string() })) });
+    void (async () => {
+      let done = false;
+      try {
+        const res = await call(
+          "whisper",
+          { language, title: story.title, brief: brief?.brief ?? story.brief, soFar: soFar.slice(-30), next: original.lines.map((l) => ({ who: l.who, name: nameOf(l.who), text: l.text })), whispers: armed },
+          Out,
+          { signal, timeoutMs: 20_000 },
+        );
+        const changes: Change[] = res.changes;
+        if (signal.aborted || this.weaving !== job) return;
+        if (!changes.length) throw new Error("no change");
+        const scene = weave(original, changes, ++this.weaveSeq);
+        await this.voice(scene.lines, signal);
+        if (signal.aborted || this.weaving !== job || this.state.language !== language) return;
+        this.woven.set(scene.id, { from: original.id, sig, acted: changes.map((c) => ({ who: c.who, cue: armed.find((a) => a.who === c.who)?.cue ?? "", nod: c.nod })) });
+        this.patch({ scenes: { ...this.state.scenes, [scene.id]: scene } });
+        this.patch({ slotScene: { ...this.state.slotScene, [slot]: scene.id } });
+        done = true;
+      } catch (e) {
+        if (!signal.aborted) this.toast(e instanceof ApiError && e.kind === "need-key" ? "Add your Sarvam key so whispers can change the story." : "Your whisper didn't reach them this time. The story carries on.", "info");
+      } finally {
+        if (this.weaving === job) {
+          this.weaving = null;
+          if (!done) this.weaveFailed = sig;
+          whispers.setWeaving(false);
+          if (!signal.aborted) {
+            if (this.waitingFor === slot) this.enter(slot);
+            // A cue edited while this one was being woven is picked up now.
+            else if (done) this.weaveNext();
+          }
+        }
+      }
+    })();
+  }
+
+  private unweave() {
+    this.weaving = null;
+    this.weaveFailed = "";
+    whispers.setWeaving(false);
+    if (!this.woven.size) return;
+    const back = (slots: Partial<Record<Slot, string>>) => Object.fromEntries(Object.entries(slots).map(([s, id]) => [s, this.woven.get(id as string)?.from ?? id]));
+    for (const [code, c] of this.shelf) this.shelf.set(code, { ...c, slotScene: back(c.slotScene) });
+    this.patch({
+      slotScene: back(this.state.slotScene),
+      book: this.state.book.map((c) => ({ ...c, slotScene: back(c.slotScene) })),
+      scenes: Object.fromEntries(Object.entries(this.state.scenes).filter(([id]) => !this.woven.has(id))),
+    });
+    this.woven.clear();
+  }
+
+  private async sayLine(line: SpokenLine, story: Story, lang: Lang): Promise<ArrayBuffer | null> {
+    const showcase = isFixtureId(story.id);
+    return sayBytes({ language: lang, text: line.text, who: line.who, ...(showcase ? { showcase: story.id } : { storyId: story.id }), cast: story.entities.map((e) => e.id) }, this.session.signal).catch(() => null);
+  }
+
+  /* ---------- safety drill intros ---------- */
+
+  setIntros(on: boolean) {
+    this.intros = on;
+    saveIntros(on);
+    this.patch({ scenes: { ...this.state.scenes } });
+    const { story, mode, origin } = this.state;
+    if (on && story && mode === "drill" && origin === "live" && !this.leads.size) this.leadJob = this.loadIntros(story, this.session.signal);
+  }
+
+  private withIntros(scenes: Record<string, Scene>, next: AppState): Record<string, Scene> {
+    if (next.mode !== "drill") return scenes;
+    return decorate(scenes, next.language, this.leads, this.intros, (id) => Boolean(this.clips.get(`${next.language}:${id}`)));
+  }
+
+  /**
+   * Asks for one lead-in per rule and voices it before it is shown. Anything that
+   * fails or is slow is simply left out: the exact rule then plays on its own.
+   */
+  private async loadIntros(story: Story, signal: AbortSignal) {
+    const { source, language } = this.state;
+    const lang = language ?? story.language;
+    const rules = source?.rules ?? [];
+    if (!this.intros || !rules.length) return;
+    const Out = z.object({ items: z.array(z.object({ ruleId: z.string(), who: z.string(), lead: z.string() })) });
+    try {
+      const res = await call(
+        "drill-wrap",
+        { language: lang, title: story.title, rules: rules.map((r) => ({ id: r.id, text: r.text.slice(0, 600) })), cast: story.entities.map((e) => ({ id: e.id, name: e.nameLocal })) },
+        Out,
+        { signal, timeoutMs: 15_000 },
+      );
+      await Promise.all(
+        res.items.map(async (item) => {
+          if (!story.entities.some((e) => e.id === item.who)) return;
+          const id = leadId(lang, item.ruleId);
+          await this.voice([{ id, text: item.lead, who: item.who }], signal, lang, story, true);
+          if (signal.aborted || !this.clips.get(`${lang}:${id}`)) return;
+          this.leads.set(item.ruleId, item);
+          this.patch({ scenes: { ...this.state.scenes } });
+        }),
+      );
+    } catch {
+      // Rules only.
+    }
   }
 
   /** Called once per frame by the canvas. Returns scene time. */
@@ -1242,6 +1429,7 @@ export class StoryEngine {
       this.stopThinking();
       this.keepChapter(verdict, verdict[0]);
       this.flow("RESOLVE", { path: verdict, outcome: { verdict, kind: "choice" } });
+      this.weaveNext();
       this.enter("ending-1");
     } catch (e) {
       if (signal.aborted) return;
@@ -2102,6 +2290,8 @@ export class StoryEngine {
     const { signal } = this.session;
     this.versions.set(from, { story: this.story, scenes: this.state.scenes, chapters: this.state.book.map((c, i) => (i === this.state.chapter ? this.story : c.story)) });
     this.patch({ translating: lang });
+    // The server only knows its own scenes; an armed whisper is woven again afterwards.
+    this.unweave();
     try {
       for (;;) {
         // Scenes still being written would otherwise be dropped, or stay in the old language.
@@ -2159,6 +2349,10 @@ export class StoryEngine {
           brief: this.state.brief ? { ...this.state.brief, title: v.story.title, brief: v.story.brief } : null,
         });
         break;
+      }
+      if (this.state.mode === "drill" && this.state.origin === "live") {
+        this.leads.clear();
+        void this.loadIntros(this.story, signal);
       }
       if (this.state.phase === "judging") return;
       if (this.state.phase === "done") this.flow("TO_ENDING");

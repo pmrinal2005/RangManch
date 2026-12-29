@@ -25,3 +25,20 @@ export const usage = pgTable(
   },
   (t) => [primaryKey({ columns: [t.day, t.scope] })],
 ).enableRLS();
+
+/* Private rooms. Also created on first use by src/server/rooms.ts. */
+export const rooms = pgTable("rm_rooms", {
+  code: text("code").primaryKey(),
+  data: jsonb("data").notNull(),
+  version: integer("version").notNull().default(0),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+}).enableRLS();
+
+export const roomClips = pgTable("rm_room_clips", {
+  id: text("id").primaryKey(),
+  roomCode: text("room_code")
+    .notNull()
+    .references(() => rooms.code, { onDelete: "cascade" }),
+  data: jsonb("data").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}).enableRLS();

@@ -8,12 +8,24 @@ const SCHEMA = {
     title: { type: "string", description: "The heading of the page, exactly as printed" },
     rules: {
       type: "array",
-      description: "Every safety instruction or rule on the page, in order",
+      description: "Every rule, instruction, tip or lesson on the page, in order. Safety, work, behaviour, health or language rules all count.",
       items: {
         type: "object",
         properties: {
           text: { type: "string", description: "The instruction copied word for word" },
           consequence: { type: "string", description: "What the page says happens if the rule is broken, word for word. Empty if the page does not say." },
+        },
+      },
+    },
+    // Kept apart from the rules: asked for inside a rule, it moved the rule's box onto the wrong line.
+    explanations: {
+      type: "array",
+      description: "Smaller explanatory lines printed under a rule, if the page has any. One entry per explanation.",
+      items: {
+        type: "object",
+        properties: {
+          rule_number: { type: "integer", description: "Which rule it explains, counting from 1" },
+          words: { type: "string", description: "The explanation copied word for word" },
         },
       },
     },
@@ -44,7 +56,7 @@ function boxOf(a: Annotated | undefined): PageBox {
   return [c(b[0]), c(b[1]), c(b[2] - b[0]), c(b[3] - b[1])];
 }
 
-export async function readPage(key: Key, file: Blob, id: string, language?: string): Promise<{ extraction: Extraction; consequences: Record<string, string> }> {
+export async function readPage(key: Key, file: Blob, id: string, language?: string): Promise<{ extraction: Extraction; consequences: Record<string, string>; details: Record<string, string> }> {
   const bytes = Buffer.from(await file.arrayBuffer());
   const name = file.type === "application/pdf" ? "page.pdf" : file.type === "image/png" ? "page.png" : "page.jpg";
   const job = (await sfetch(key, "/doc-ai/v1/job/extract", {
@@ -68,11 +80,13 @@ export async function readPage(key: Key, file: Blob, id: string, language?: stri
     status = ((await sfetch(key, `/doc-ai/v1/job/${job.job_id}/status`, { method: "GET" })) as { status: string }).status;
   }
   const out = (await sfetch(key, `/doc-ai/v1/job/${job.job_id}/results`, { method: "GET" })) as {
-    result?: { title?: string; rules?: { text?: string; consequence?: string }[] };
+    result?: { title?: string; rules?: { text?: string; consequence?: string }[]; explanations?: { rule_number?: number; words?: string }[] };
     annotations?: { rules?: { text?: Annotated; consequence?: Annotated }[] };
   };
 
   const consequences: Record<string, string> = {};
+  /** Supporting lines: context for the quiz and its marking. The rule cards keep the rule itself. */
+  const details: Record<string, string> = {};
   const stated: { text: string; box: PageBox; style: "body" }[] = [];
   // A watermark or a ruled table can make the reader report one row twice.
   const seen = new Set<string>();
@@ -81,12 +95,15 @@ export async function readPage(key: Key, file: Blob, id: string, language?: stri
     return seen.has(k) || !seen.add(k);
   };
   const rules = (out.result?.rules ?? [])
-    .map((r, i) => ({ r, source: out.annotations?.rules?.[i]?.text, after: out.annotations?.rules?.[i]?.consequence }))
+    .map((r, i) => ({ r, n: i + 1, source: out.annotations?.rules?.[i]?.text, after: out.annotations?.rules?.[i]?.consequence }))
     .filter(({ r, source }) => r.text?.trim() && (source?.sources?.[0]?.page_num ?? 1) === 1)
     .filter(({ r }) => !repeated(r.text!))
     .slice(0, 12)
-    .map(({ r, source, after }, i) => {
+    .map(({ r, n, source, after }, i) => {
       const ruleId = `rule-${i + 1}`;
+      // Numbered as the reader listed them, before repeats and other pages were dropped.
+      const detail = out.result?.explanations?.find((e) => e.rule_number === n)?.words?.trim();
+      if (detail) details[ruleId] = detail.slice(0, 300);
       if (r.consequence?.trim()) {
         consequences[ruleId] = r.consequence.trim().slice(0, 300);
         if (after?.sources?.length) stated.push({ text: consequences[ruleId], box: boxOf(after), style: "body" });
@@ -104,5 +121,5 @@ export async function readPage(key: Key, file: Blob, id: string, language?: stri
     },
     rules,
   });
-  return { extraction, consequences };
+  return { extraction, consequences, details };
 }

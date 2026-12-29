@@ -20,6 +20,7 @@ import { ACTIONS, compilePlacements, RELATIONS, type Body } from "@/lib/story/co
 import { placeKey } from "@/lib/story/setting";
 import { speciesHeight } from "@/lib/story/species";
 import { cleanConfusables } from "./clef";
+import { judgeAnswer } from "./judge";
 import { endingLines, fixedIn, LINE_LETTERS, ruleLines, ruleQuiz, type DrillLine } from "./drillScript";
 import { rigFor } from "./people";
 import { PERSONAS } from "./voices";
@@ -122,6 +123,8 @@ export interface Session {
   brief: string;
   extraction?: Extraction;
   consequences?: Record<string, string>;
+  /** Drill: the supporting line printed with a rule. */
+  details?: Record<string, string>;
   spine?: SpineData;
   middle?: Semantic[];
   endings?: EndingsData;
@@ -342,7 +345,7 @@ SAFETY DRILL: the page may be a safety sheet or any other lesson (grammar, healt
   return {
     ...spine,
     // A drill answer is judged against the page's own words, not the model's summary of them.
-    question: asked ? { ...spine.question, sourcePath: asked.id, ruleEn: `A safe answer follows this rule from the page, word for word: "${asked.text}"` } : spine.question,
+    question: asked ? { ...spine.question, sourcePath: asked.id, ruleEn: ruleEnOf(session, asked) } : spine.question,
     entities: spine.entities.map((e) => ({
       ...e,
       kind: PERSON.test(e.nameEn.trim()) ? ("human" as const) : e.kind,
@@ -350,6 +353,10 @@ SAFETY DRILL: the page may be a safety sheet or any other lesson (grammar, healt
     })),
   };
 }
+
+/** What a drill answer is marked against: the asked rule's own words, and nothing else on the page. */
+const ruleEnOf = (session: Session, rule: { id: string; text: string }) =>
+  `A safe answer follows this rule from the page, word for word: "${rule.text}"${session.details?.[rule.id] ? ` The page explains it: "${session.details[rule.id]}"` : ""}`;
 
 /** The rules exactly as read from the page. Every drill call gets them: a scene cannot follow facts it was not shown. */
 export function rulesBlock(session: Session): string {
@@ -366,7 +373,8 @@ export const askedRule = (session: Session, sourcePath: string) => {
 /** Drill: what is heard comes from the page (see drillScript); the written scene keeps only the pictures. */
 function readRules(session: Session, scene: Semantic, lines: DrillLine[]): void {
   scene.lines = lines;
-  scene.sourcePath = lines.find((l) => l.rule)?.rule ?? session.extraction?.rules[0]?.id ?? "";
+  // A scene with no rule left to read points at none, rather than at rule 1.
+  scene.sourcePath = lines.find((l) => l.rule)?.rule ?? "";
 }
 
 const DRILL_TASK = " This is a safety drill: use ONLY the facts in the rules. Do not invent hazards, injuries, numbers or procedures. Unless a rule states that consequence, nobody slips, falls, burns or gets hurt: in the unsafe ending someone simply stops them and they check the rule together. Each scene names the rule it shows in sourcePath.";
@@ -448,37 +456,72 @@ export function endingScenes(key: Key, id: string, session: Session, field = "en
 const groundedQuestion = (line: string) =>
   `A storybook line is acceptable if it is a greeting, a feeling, a question, or repeats what the rules or their stated consequences say. It is not acceptable if it adds a new hazard, injury, number or safety procedure that they never mention. Is this line acceptable? Line: "${line}"`;
 
-/** The question has to offer a wrong choice, which the line check above reads as a new procedure. */
-const groundedQuiz = (line: string) =>
-  `This is a quiz question for a safety lesson. It may offer a right choice and a wrong choice that breaks a rule. Is it only about things these rules mention, without bringing in a new hazard, substance, injury, number or equipment? Question: "${line}"`;
+const Quiz = z.object({ text, reask: text, safeLabel: text, unsafeLabel: text, questionEn: text });
+
+/**
+ * The drill's question, written for the one asked rule and nothing else, then
+ * proved: the marker that will judge the listener must accept the right button
+ * and reject the wrong one. Otherwise a plain question naming the rule is used.
+ */
+export async function drillQuestion(key: Key, session: Session, spine: SpineData): Promise<void> {
+  const rule = askedRule(session, spine.question.sourcePath)!;
+  const lang = session.language;
+  const ruleEn = ruleEnOf(session, rule);
+  Object.assign(spine.question, { sourcePath: rule.id, ruleEn });
+  const detail = session.details?.[rule.id];
+  const consequence = session.consequences?.[rule.id];
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const q = await generate(
+        key,
+        "drill-question",
+        Quiz,
+        `You write one quiz question that checks whether someone understood ONE rule.\nLANGUAGE: text, reask, safeLabel and unsafeLabel are written directly in ${LANG_NAMES[lang]}. questionEn is the same question in English.\n- text: one short concrete everyday situation that this rule is about, then ask what you should do. Under 150 characters. Do not quote the rule and do not give the answer away.\n- reask: the same question, gentler. Under 150 characters.\n- safeLabel: the action that follows the rule. unsafeLabel: the action that breaks it. Each under 40 characters, clearly different words.\n- Use only what the rule says. Do not invent hazards, injuries or numbers.`,
+        `Rule: "${rule.text}"${detail ? `\nThe page explains it: "${detail}"` : ""}${consequence ? `\nStated consequence: "${consequence}"` : ""}${attempt ? "\nWrite a simpler, more direct situation than usual." : ""}`,
+        (v) => {
+          if (v.text.length > 200 || v.reask.length > 200 || v.safeLabel.length > 60 || v.unsafeLabel.length > 60) return "too long";
+          const heard = (label: string) => label.toLowerCase().replace(/[\s\p{P}]+/gu, "");
+          if (heard(v.safeLabel) === heard(v.unsafeLabel)) return "the two labels must differ in words";
+          return wrongLanguage(lang, [v.text, v.reask, v.safeLabel, v.unsafeLabel]);
+        },
+        700,
+      );
+      await reserveCredits(key.own, 0.02);
+      const marked = { questionEn: q.questionEn, ruleEn, safeLabel: q.safeLabel, unsafeLabel: q.unsafeLabel };
+      const [right, wrong] = [await judgeAnswer(key, marked, q.safeLabel), await judgeAnswer(key, marked, q.unsafeLabel)];
+      if (right === "safe" && wrong !== "safe") {
+        Object.assign(spine.question, q);
+        spine.endingsEn = { safe: `They follow the rule: ${rule.text}`, unsafe: `They stop and check the rule: ${rule.text}` };
+        return;
+      }
+      console.warn(`[rangmanch] drill question not provable (${right}/${wrong})`);
+    } catch (e) {
+      // Service errors go straight up; a badly written question falls back below.
+      if (e && typeof e === "object" && ("status" in e || (e as Error).constructor.name === "QuotaExhausted")) throw e;
+      break;
+    }
+  }
+  const quiz = ruleQuiz(session, lang, rule.id);
+  const named = (lead: string) => clip(`${lead} “${rule.text}”`, 200);
+  Object.assign(spine.question, quiz, { text: named(quiz.text), reask: named(quiz.reask), questionEn: `Should we follow this rule or skip it? "${rule.text}"` });
+}
 
 /** Drill: the title card and the question are read aloud too, so they are held to the page as well. */
 export async function checkPlanAgainstSource(key: Key, session: Session, spine: SpineData): Promise<void> {
   const rules = session.extraction?.rules ?? [];
   if (!rules.length) return;
-  const parts = { brief: spine.brief, title: spine.title, text: spine.question.text, reask: spine.question.reask };
+  const parts = { brief: spine.brief, title: spine.title };
   await reserveCredits(key.own, 0.01);
   const answers = await decide(
     key,
     "sarvam-prism",
     { rules_verbatim: rules.map((r) => ({ id: r.id, text: r.text, consequence: session.consequences?.[r.id] ?? "" })) },
-    Object.fromEntries([
-      ...Object.entries(parts).map(([k, line]) => [k, { type: "noul" as const, instructions: groundedQuestion(line) }]),
-      ["quiz", { type: "noul" as const, instructions: groundedQuiz(parts.text) }],
-    ]),
+    Object.fromEntries(Object.entries(parts).map(([k, line]) => [k, { type: "noul" as const, instructions: groundedQuestion(line) }])),
   );
   const unsupported = (k: keyof typeof parts) => (answers[k]?.noul ?? 0) < 0.5;
   if (unsupported("title")) spine.title = session.title;
   if (unsupported("brief")) spine.brief = askedRule(session, spine.question.sourcePath)!.text.slice(0, 240);
-  // Either reading of the question is enough: both reject invented hazards, each alone also rejects some good questions.
-  // A question that strays is replaced together with its buttons, so the three always belong to the same rule.
-  const asked = askedRule(session, spine.question.sourcePath)!.id;
-  const quiz = ruleQuiz(session, session.language, asked);
-  // Answers that differ only in capitals or punctuation cannot be told apart when spoken.
-  const heard = (label: string) => label.toLowerCase().replace(/[\s\p{P}]+/gu, "");
-  const alike = heard(spine.question.safeLabel) === heard(spine.question.unsafeLabel);
-  if (alike || (unsupported("text") && (answers.quiz?.noul ?? 0) < 0.5)) Object.assign(spine.question, quiz);
-  else if (unsupported("reask")) spine.question.reask = quiz.reask;
+  await drillQuestion(key, session, spine);
 }
 
 /** Drill endings: fixed lines and the page's own words. With no stated consequence, nobody is shown getting hurt. */
@@ -655,7 +698,7 @@ export function toScene(session: Session, sceneId: string, t: Record<string, str
   const actors = [...s.actors];
   for (const l of s.lines) if (ids.has(l.speakerId) && !actors.some((a) => a.id === l.speakerId)) actors.push({ id: l.speakerId, action: "idle", mood: "neutral" });
   const rules = session.extraction?.rules ?? [];
-  const rule = rules.length ? (rules.find((r) => r.id === s.sourcePath) ?? rules[0]) : undefined;
+  const rule = rules.length && s.sourcePath !== "" ? (rules.find((r) => r.id === s.sourcePath) ?? rules[0]) : undefined;
   const noConsequence = Boolean(rule && sceneId.startsWith("unsafe") && !session.consequences?.[rule.id]);
   return SceneSchema.parse({
     id: sceneId,

@@ -17,7 +17,7 @@ import { Waveform } from "../home/Waveform";
  * an order that was shuffled once for this story.
  */
 export function AnswerDock({ docked }: { docked?: boolean }) {
-  const { phase, story, choiceOrder, chosen, answer, ask, origin, online, voiceOff } = useApp();
+  const { phase, story, choiceOrder, chosen, answer, ask, origin, online, voiceOff, misses, judgeError, translating } = useApp();
   const [micOff, setMicOff] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [shake, setShake] = useState(0);
@@ -46,6 +46,16 @@ export function AnswerDock({ docked }: { docked?: boolean }) {
   // Finished stories never call the server, so nothing can listen to a spoken answer there.
   const speak = origin === "live" && !micOff && !voiceOff && ask < 2 && online;
   const heard = answer?.heardEnglish;
+  // Three different things, said differently: not an answer, nothing heard, and the check itself failing.
+  const feedback = judging
+    ? null
+    : judgeError
+      ? S.question.checkFailed
+      : misses.length && ask < 2
+        ? misses[misses.length - 1]
+          ? S.question.notAnswer
+          : S.question.unheard
+        : null;
   const label = judging
     ? S.question.thinking
     : !speak
@@ -101,8 +111,9 @@ export function AnswerDock({ docked }: { docked?: boolean }) {
             <span className="text-text-2">{S.question.youSaid}</span> {heard}
           </>
         ) : (
-          (note ?? label)
+          (note ?? feedback ?? label)
         )}
+        {heard && feedback && <span className="mt-1 block text-meta text-text-2">{feedback}</span>}
         {judging && (
           <span aria-hidden className="ml-2 inline-flex gap-1 align-middle">
             {[0, 1, 2].map((i) => (
@@ -119,7 +130,7 @@ export function AnswerDock({ docked }: { docked?: boolean }) {
               key={id}
               type="button"
               lang={story.language}
-              disabled={judging}
+              disabled={judging || Boolean(translating)}
               onClick={() => {
                 cancel();
                 void engine.answer({ choice: id });

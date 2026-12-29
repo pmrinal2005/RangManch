@@ -16,6 +16,8 @@ export function RuleCards({
   reading,
   active,
   playing,
+  badge,
+  beat,
   making,
   onActive,
   onMake,
@@ -27,6 +29,10 @@ export function RuleCards({
   active: string | null;
   /** The rule behind the scene on stage. */
   playing: string | null;
+  /** What the lit card is to the scene on stage. */
+  badge: string;
+  /** The scene on stage, so its card is brought back into view on every change of scene. */
+  beat: string;
   making: boolean;
   onActive: (id: string | null) => void;
   onMake: () => void;
@@ -54,7 +60,7 @@ export function RuleCards({
   return (
     <div className="rules-body flex min-h-0 flex-col">
       <p className="mb-2 text-body text-text-2">{S.drill.compare}</p>
-      <RuleStrip key={extraction.id} extraction={extraction} image={image} active={active} playing={playing} onActive={onActive} />
+      <RuleStrip key={extraction.id} extraction={extraction} image={image} active={active} playing={playing} badge={badge} beat={beat} onActive={onActive} />
       <Button look="primary" className="mt-3 min-h-12 w-full shrink-0 !px-2" disabled={making} icon={<Check size={20} strokeWidth={2.25} aria-hidden />} onClick={onMake}>
         {S.drill.make}
       </Button>
@@ -71,12 +77,16 @@ function RuleStrip({
   image,
   active,
   playing,
+  badge,
+  beat,
   onActive,
 }: {
   extraction: Extraction;
   image: string | null;
   active: string | null;
   playing: string | null;
+  badge: string;
+  beat: string;
   onActive: (id: string | null) => void;
 }) {
   const { rules } = extraction;
@@ -116,7 +126,7 @@ function RuleStrip({
     if (i < 0) return;
     heading.current = null;
     centre(i);
-  }, [playing, rules, centre]);
+  }, [playing, beat, rules, centre]);
 
   // A new width (layout change, rotation) keeps the same card in the middle.
   useEffect(() => {
@@ -197,7 +207,7 @@ function RuleStrip({
                 <span className="mb-1.5 flex h-6 w-full shrink-0 items-center justify-between gap-2 text-meta">
                   <span className="flex min-w-0 items-center font-extrabold text-focus">
                     {i + 1}
-                    {playing === r.id && <span className="ml-2 truncate rounded-chip bg-focus px-2 py-0.5 text-tiny font-bold text-focus-ink">{S.drill.ruleNow}</span>}
+                    {playing === r.id && <span className="ml-2 truncate rounded-chip bg-focus px-2 py-0.5 text-tiny font-bold text-focus-ink">{badge}</span>}
                   </span>
                   <span className="shrink-0 text-text-2">{S.drill.page(r.page)}</span>
                 </span>

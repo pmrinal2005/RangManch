@@ -96,7 +96,7 @@ export function activeRowKey(state: AppState): string | null {
 
 /** Why the story cannot be exported yet, or null when it can. */
 export function exportBlock(state: AppState): string | null {
-  const { story, language, phase, answer, scenes, slotScene, slots, assetOrder, assetStatus, translating, error } = state;
+  const { story, language, phase, outcome, scenes, slotScene, slots, assetOrder, assetStatus, translating, error } = state;
   const why = S.export.why;
   if (error) return why.stopped;
   if (!story || !language || isLoading(phase) || phase === "home") return why.unfinished;
@@ -104,7 +104,7 @@ export function exportBlock(state: AppState): string | null {
   const left = state.totalChapters - 1 - state.chapter;
   if (left > 0) return why.choices(left + 1);
   if (phase === "judging") return why.ending;
-  if (isAsking(phase) || !answer || answer.verdict === "unclear") return why.unfinished;
+  if (isAsking(phase) || !outcome) return why.unfinished;
   if (SLOTS.some((slot) => !scenes[slotScene[slot] ?? ""])) return why.ending;
   if (SLOTS.some((slot) => slots[slot] === "drawing")) return why.ending;
   if (slots["ending-1"] === "waiting" || slots["ending-2"] === "waiting") return why.ending;

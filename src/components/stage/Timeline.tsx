@@ -24,8 +24,9 @@ function Curtain() {
 
 /** `compact` keeps every thumbnail one short height, whatever the picture's shape. */
 export function Timeline({ compact }: { compact?: boolean }) {
-  const { slots, slotScene, scenes, story, assetTick, phase, aspect, chapter, totalChapters, book, translating } = useApp();
-  const known = phase === "ending" || phase === "done";
+  const { slots, slotScene, scenes, story, assetTick, phase, aspect, chapter, totalChapters, book, translating, outcome } = useApp();
+  // Once judged, the endings stay open while the listener moves back through the scenes.
+  const known = phase === "ending" || phase === "done" || Boolean(outcome);
   // Endings only belong to the last chapter.
   const shown = chapter < totalChapters - 1 ? SLOTS.filter((s) => !s.startsWith("ending")) : SLOTS;
   const tall = aspect === "9:16";

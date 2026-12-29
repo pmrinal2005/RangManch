@@ -10,13 +10,13 @@ import { Button } from "../common/Button";
 import { Dialog } from "../common/Dialog";
 
 const RATING: Record<Rating, { name: string; why: string; color: string }> = {
-  safe: { name: "Safe", why: "It follows this rule from your page:", color: "#3d7a3f" },
-  caution: { name: "Needs caution", why: "It only partly covers this rule from your page:", color: "#8a5a12" },
-  risky: { name: "Risky", why: "It goes against this rule from your page:", color: "#b23a2c" },
+  safe: { name: "Correct", why: "It follows this rule from your page:", color: "#3d7a3f" },
+  caution: { name: "Partly right", why: "It only partly covers this rule from your page:", color: "#8a5a12" },
+  risky: { name: "Wrong", why: "It goes against this rule from your page:", color: "#b23a2c" },
 };
 
 function SafetyDebrief({ onClose }: { onClose: () => void }) {
-  const { decisions, source, scenes, slotScene } = useApp();
+  const { decisions, source, scenes, slotScene, misses } = useApp();
   const ruleId = ["ending-1", "question", "scene-3"].map((s) => scenes[slotScene[s as "question"] ?? ""]?.sourcePath).find(Boolean);
   const rule = source?.rules.find((r) => r.id === ruleId) ?? source?.rules[0];
   const score = readiness(decisions);
@@ -50,7 +50,7 @@ function SafetyDebrief({ onClose }: { onClose: () => void }) {
             <div className="rounded-card bg-surface-2 p-4 text-center">
               <p className="text-meta font-bold text-text-2">Readiness score</p>
               <p className="text-[40px] font-extrabold leading-[1.2]">{score}%</p>
-              <p className="text-body">{score === 100 ? "Ready. You chose the safe way." : score >= 50 ? "Nearly there. One more careful look." : "Worth another go. That is what drills are for."}</p>
+              <p className="text-body">{score === 100 ? "Ready. You followed the rule." : score >= 50 ? "Nearly there. One more careful look." : "Worth another go. That is what drills are for."}</p>
             </div>
             <ol className="grid gap-3">
               {decisions.map((d, i) => (
@@ -61,17 +61,22 @@ function SafetyDebrief({ onClose }: { onClose: () => void }) {
                   <p lang={d.lang} dir="auto" className="text-body !leading-[1.7]">
                     {d.question}
                   </p>
-                  <p lang={d.lang} dir="auto" className="text-body font-bold !leading-[1.7]">
-                    → {d.label}
+                  <p lang={d.said ? "en" : d.lang} dir="auto" className="text-body font-bold !leading-[1.7]">
+                    → {d.said ? `You said: “${d.said}”` : d.kind === "choice" ? `You chose: ${d.label}` : `You said: “${d.label}”`}
                   </p>
-                  {rule && (
+                  {(source?.rules.find((r) => r.id === d.ruleId) ?? rule) && (
                     <p className="text-meta">
-                      {RATING[d.rating].why} <span className="font-bold">“{rule.text}”</span>
+                      {RATING[d.rating].why} <span className="font-bold">“{(source?.rules.find((r) => r.id === d.ruleId) ?? rule)?.text}”</span>
                     </p>
                   )}
                 </li>
               ))}
             </ol>
+            {misses.length > 0 && (
+              <p className="text-meta text-text-2">
+                Before that, not counted as answers: {misses.map((m) => (m ? `“${m}”` : "(nothing heard)")).join(", ")}
+              </p>
+            )}
           </>
         ) : (
           <p className="text-body">Answer the question in the drill to get your score.</p>
@@ -89,10 +94,10 @@ function SafetyDebrief({ onClose }: { onClose: () => void }) {
 }
 
 function Commentary({ onClose, onMap }: { onClose: () => void; onMap?: () => void }) {
-  const { decisions, sketched, story, mode, scenes, slotScene, book, chapter, totalChapters, answer, translating } = useApp();
+  const { decisions, sketched, story, mode, scenes, slotScene, book, chapter, totalChapters, outcome, translating } = useApp();
   if (!story) return null;
   const roads = totalChapters > 1 ? [...book.slice(0, chapter).map((c) => c.slotScene), slotScene] : [slotScene];
-  const verdict = answer && answer.verdict !== "unclear" ? answer.verdict : undefined;
+  const verdict = outcome?.verdict;
   const arc: Mood[] = [];
   for (const road of roads) {
     for (const slot of ["scene-1", "scene-2", "scene-3", "question", "ending-1", "ending-2"] as const) {

@@ -1,9 +1,10 @@
 import { viewOf } from "@/server/acts";
 import { VerdictSchema, type Answer } from "@/lib/contracts";
-import { branchRequest, branchVerdict } from "@/server/branch";
+import { hasWords } from "@/server/branch";
+import { judgeAnswer } from "@/server/judge";
 import { POST as sample } from "@/server/sample/answer";
 import { formBody, Invalid, route } from "@/server/route";
-import { decide, transcribeToEnglish } from "@/server/sarvam";
+import { transcribeToEnglish } from "@/server/sarvam";
 import { getSession, patchSession, reserveCredits } from "@/server/store";
 import type { Session } from "@/server/story";
 
@@ -29,12 +30,16 @@ export function POST(req: Request) {
     const view = viewOf(session, code);
     const q = view.spine!.question;
     await reserveCredits(key.own, 0.25);
-    const heard = await transcribeToEnglish(key, audio, view.spine!.entities.flatMap((e) => [e.nameLocal, e.nameEn]));
-    if (!heard) return Response.json({ verdict: "unclear", heardEnglish: null } satisfies Answer);
+    const names = view.spine!.entities.flatMap((e) => [e.nameLocal, e.nameEn]);
+    const transcript = await transcribeToEnglish(key, audio, names);
+    // Seen live: two seconds of silence came back as a character's name, borrowed from the hints.
+    const bare = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
+    const heard = names.some((n) => bare(n) === bare(transcript)) ? "" : transcript;
+    if (!hasWords(heard)) return Response.json({ verdict: "unclear", heardEnglish: null } satisfies Answer);
 
     await reserveCredits(key.own, 0.01);
-    const ask = branchRequest(q, heard);
-    const verdict = branchVerdict(await decide(key, "sarvam-prism", ask.state, ask.questions));
+    const judged = await judgeAnswer(key, q, heard);
+    const verdict = judged === "safe" || judged === "unsafe" ? judged : "unclear";
     if (verdict !== "unclear") await patchSession(storyId, { verdict });
     return Response.json({ verdict, heardEnglish: heard.slice(0, 300) } satisfies Answer);
   });

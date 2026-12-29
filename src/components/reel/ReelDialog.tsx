@@ -54,7 +54,7 @@ function Option({ label, checked, onChange, disabled }: { label: string; checked
 export function ReelDialog({ onClose }: { onClose: () => void }) {
   usePauseStage();
   const state = useApp();
-  const { story, language, answer } = state;
+  const { story, language, outcome } = state;
   const ready = useKeyReady();
   const source = language ?? "en";
   const storyId = story?.id ?? "";
@@ -64,7 +64,7 @@ export function ReelDialog({ onClose }: { onClose: () => void }) {
   const [shown, setShown] = useState<Lang>(() => (Object.keys(session?.dubs ?? {}).at(-1) as Lang | undefined) ?? source);
   const [captionChoice, setCaptions] = useState<boolean | null>(null);
   const [cards, setCards] = useState(() => session?.options.cards ?? true);
-  const [verdict, setVerdict] = useState<Verdict>(answer?.verdict === "unsafe" ? "unsafe" : "safe");
+  const [verdict, setVerdict] = useState<Verdict>(outcome?.verdict ?? "safe");
   const [comic, setComic] = useState(false);
   const [notice, setNotice] = useState("");
   const run = useRef<AbortController | null>(null);
@@ -75,7 +75,7 @@ export function ReelDialog({ onClose }: { onClose: () => void }) {
   const pickEnding = exportBlock(state) !== null;
   // Once recorded, the captions stay as they are unless changed: a second language reuses the reel.
   const captions = captionChoice ?? session?.options.captions ?? target === source;
-  const signature = JSON.stringify([source, pickEnding ? verdict : answer?.verdict, captions, cards, myVoices.get().narrator, myVoices.get().cast]);
+  const signature = JSON.stringify([source, pickEnding ? verdict : outcome?.verdict, captions, cards, myVoices.get().narrator, myVoices.get().cast]);
   const reusable = session && session.signature === signature ? session : null;
   const working = phase.at === "working";
 

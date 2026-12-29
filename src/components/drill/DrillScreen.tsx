@@ -46,7 +46,7 @@ function NumberedCard({ n, title, aside, ref, className, children }: { className
 
 /** Three steps on paper: the page, the rules, the drill. Nothing here is ever saved. */
 export default function DrillScreen() {
-  const { exhausted, online, phase, sampleServer, projectName, brief } = useApp();
+  const { exhausted, online, phase, sampleServer, projectName, brief, slot, outcome } = useApp();
   const [setting, setSetting] = useState(false);
   const running = phase !== "home";
   useDocumentTitle(running ? projectName : null);
@@ -156,6 +156,11 @@ export default function DrillScreen() {
     else stage.current?.scrollIntoView({ block: "start", behavior: engine.reduced ? "auto" : "smooth" });
   }, [running, roomy]);
   const lit = active ?? rule?.id ?? null;
+  const ending = slot.startsWith("ending") && Boolean(outcome);
+  const at = rule && extraction ? extraction.rules.findIndex((r) => r.id === rule.id) + 1 : 0;
+  const total = extraction?.rules.length ?? 0;
+  const where = ending ? S.drill.ruleResult(at, total, outcome?.verdict === "safe") : slot === "question" ? S.drill.ruleQuestion(at, total) : S.drill.ruleOf(at, total);
+  const badge = ending ? S.drill.ruleAnswered : slot === "question" ? S.drill.ruleAsked : S.drill.ruleNow;
 
   return (
     <div className={cx("drill-page mx-auto w-full max-w-[1320px] px-4 pb-10 md:px-6", fit && "drill-fit")}>
@@ -188,7 +193,7 @@ export default function DrillScreen() {
         )}
         <Connector lit={Boolean(extraction)} />
         <NumberedCard n="02" title={S.drill.two} className="drill-rules">
-          <RuleCards extraction={extraction} image={image} reading={reading} active={lit} playing={rule?.id ?? null} making={running || Boolean(blocked)} onActive={setActive} onMake={make} onAnother={clear} />
+          <RuleCards extraction={extraction} image={image} reading={reading} active={lit} playing={rule?.id ?? null} badge={badge} beat={slot} making={running || Boolean(blocked)} onActive={setActive} onMake={make} onAnother={clear} />
         </NumberedCard>
         <Connector lit={running} />
         <NumberedCard ref={stage} n="03" title={S.drill.three} className={running ? "drill-card min-[1100px]:col-span-5 min-[1100px]:mt-4" : undefined}>
@@ -205,7 +210,7 @@ export default function DrillScreen() {
               </div>
               {rule && extraction && (
                 <p data-testid="drill-now" className="ds-pill w-full rounded-btn border border-line bg-surface-2 px-3 py-2 text-center text-meta font-bold">
-                  Rule {extraction.rules.findIndex((r) => r.id === rule.id) + 1} of {extraction.rules.length}
+                  {where}
                 </p>
               )}
               <Stage onSource={src.show} onFresh={clear} fit={fit} />

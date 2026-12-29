@@ -285,6 +285,8 @@ export const TwistResponse = z.discriminatedUnion("status", [
     last: z.boolean(),
   }),
   z.object({ status: z.literal("unsuitable") }),
+  /** The words held no action or idea: nothing was judged or written. */
+  z.object({ status: z.literal("unanswered") }),
 ]);
 export const HeardResponse = z.object({ text: z.string().max(300) });
 

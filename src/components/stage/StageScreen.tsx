@@ -90,6 +90,7 @@ export function StageScreen() {
   const wide = useMedia("(min-width: 1024px)");
   const [panel, setPanel] = useState(true);
   const [sheet, setSheet] = useState(false);
+  const slot = useApp().slot;
   const rule = useSceneRule();
   const src = useSource();
   const drill = mode === "drill" && source !== null;
@@ -171,7 +172,7 @@ export function StageScreen() {
               {rule && source && (
                 <p role="status" className="w-full rounded-btn border border-focus bg-surface-1 px-4 py-2 text-body">
                   <span className="font-bold text-focus">
-                    {S.drill.ruleNow} {source.rules.indexOf(rule) + 1}:
+                    {slot.startsWith("ending") ? S.drill.ruleAnswered : slot === "question" ? S.drill.ruleAsked : S.drill.ruleNow} {source.rules.indexOf(rule) + 1}:
                   </span>{" "}
                   <span lang="en">{rule.text}</span>
                 </p>

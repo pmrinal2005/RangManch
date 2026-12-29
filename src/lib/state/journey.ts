@@ -17,6 +17,10 @@ export interface Decision {
   other: string;
   rating: Rating;
   lang: Lang;
+  /** A spoken answer, as heard (in English). */
+  said?: string;
+  /** Drill: the rule that was asked. */
+  ruleId?: string;
   /** Co-op: whose turn it was. */
   player?: string;
 }

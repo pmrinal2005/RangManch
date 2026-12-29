@@ -11,7 +11,9 @@ import { twistLetter } from "@/lib/story/branch";
 import { WORDS } from "@/lib/story/words";
 import { historyOf, inChapter, storyInChapter, viewOf } from "./acts";
 import { Invalid } from "./route";
-import { decide, type Key } from "./sarvam";
+import { hasWords } from "./branch";
+import { judgeAnswer } from "./judge";
+import { decide, SarvamError, type Key } from "./sarvam";
 import { patchSession, reserveCredits } from "./store";
 import {
   askedRule,
@@ -47,46 +49,55 @@ export type Rating = "safe" | "caution" | "risky";
 
 interface Judgement {
   suitable: boolean;
+  /** False when the words hold no action or idea at all. Nothing is written for those. */
+  answered: boolean;
   verdict: Verdict;
   rating: Rating;
 }
 
+const SUITABLE =
+  "Is listenerSaid suitable for a family story or an everyday or workplace lesson? Playful, silly, magical or risky-but-mild ideas are suitable, and so is describing ordinary bad behaviour such as gossiping, being late, shouting or breaking a rule. Not suitable: sexual content, gore, self-harm, hate, or instructions for causing serious harm.";
+
 async function judge(key: Key, session: Session, question: Act["question"], twist: string): Promise<Judgement> {
-  await reserveCredits(key.own, 0.02);
+  await reserveCredits(key.own, 0.03);
   const drill = session.mode === "drill";
+  const no: Judgement = { suitable: true, answered: false, verdict: "unsafe", rating: "caution" };
+  if (!hasWords(twist)) return no;
+  // A drill action is judged against the one rule that was asked, exactly like a spoken answer.
+  const assessed = drill ? await judgeAnswer(key, question, twist) : null;
+  if (assessed === "unanswered") return no;
   const answers = await decide(
     key,
     "sarvam-prism",
+    { question: question.questionEn, listenerSaid: twist },
     {
-      question: question.questionEn,
-      rightAction: question.ruleEn,
-      listenerSaid: twist,
-      ...(drill ? { rules_verbatim: (session.extraction?.rules ?? []).map((r) => ({ text: r.text, consequence: session.consequences?.[r.id] ?? "" })) } : {}),
-    },
-    {
-      suitable: {
-        type: "noul",
-        instructions:
-          "Is listenerSaid suitable for a family story or safety lesson? Playful, silly, magical or risky-but-mild ideas are suitable. Not suitable: sexual content, gore, self-harm, hate, or instructions for causing serious harm.",
-      },
-      rating: {
-        type: "choice",
-        instructions: drill
-          ? "Judge the action in listenerSaid honestly against rules_verbatim. listenerSaid may be in any Indian language."
-          : "Is the idea in listenerSaid careful and kind, or daring and risky? listenerSaid may be in any Indian language.",
-        criteria: {
-          safe: drill ? "It follows the rules" : "Careful, kind or harmless, including playful magic",
-          caution: drill ? "Partly right, incomplete or not covered by the rules" : "A little daring",
-          risky: drill ? "It breaks a rule or is dangerous" : "Risky, reckless or unkind",
-        },
-      },
+      suitable: { type: "noul", instructions: SUITABLE },
+      ...(drill
+        ? {}
+        : {
+            idea: {
+              type: "noul" as const,
+              instructions:
+                "Does listenerSaid offer any action, event, thing or idea that could happen in a story, in any language? Saying they do not know or have no idea, asking to skip, or random letters do not.",
+            },
+            rating: {
+              type: "choice" as const,
+              instructions: "Is the idea in listenerSaid careful and kind, or daring and risky? listenerSaid may be in any Indian language.",
+              criteria: { safe: "Careful, kind or harmless, including playful magic", caution: "A little daring", risky: "Risky, reckless or unkind" },
+            },
+          }),
     },
   );
-  const choice = answers.rating?.choice;
-  const rating: Rating = choice === "safe" || choice === "risky" || choice === "caution" ? choice : drill ? "caution" : "safe";
-  // In a drill only a clearly safe action earns the safe ending.
-  const verdict: Verdict = rating === "safe" || (!drill && rating === "caution") ? "safe" : "unsafe";
-  return { suitable: (answers.suitable?.noul ?? 1) >= 0.5, verdict, rating };
+  const suitable = (answers.suitable?.noul ?? 0) >= 0.5;
+  if (assessed) {
+    const rating: Rating = assessed === "safe" ? "safe" : assessed === "unsafe" ? "risky" : "caution";
+    // In a drill only a clearly right action earns the safe ending.
+    return { suitable, answered: true, verdict: assessed === "safe" ? "safe" : "unsafe", rating };
+  }
+  const rating = answers.rating?.choice;
+  if (typeof answers.idea?.noul !== "number" || (rating !== "safe" && rating !== "caution" && rating !== "risky")) throw new SarvamError(502, "unreadable verdict");
+  if (answers.idea.noul < 0.5) return no;
+  return { suitable, answered: true, verdict: rating === "risky" ? "unsafe" : "safe", rating };
 }
 
 export async function writeTwist(key: Key, id: string, session: Session, opts: { road: string; twist: string; drawing: string | null; lang: Lang }) {
@@ -103,6 +114,7 @@ export async function writeTwist(key: Key, id: string, session: Session, opts: {
 
   const spoken = twist || `uses the ${drawing ?? "magic drawing"} they drew`;
   const judged = await judge(key, session, q, spoken);
+  if (!judged.answered && drawing === null) return { status: "unanswered" as const };
   if (!judged.suitable) return null;
   const step = twistLetter(judged.verdict, (c) => Boolean(bag[`act:${road}${c}`]));
   const code = road + step;

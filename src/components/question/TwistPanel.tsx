@@ -52,6 +52,7 @@ export function TwistPanel({ onClose }: { onClose: () => void }) {
     const result = await engine.submitTwist({ text: words });
     setSending(false);
     if (result === "ok") onClose();
+    else if (result === "unanswered") retry(drill ? "That does not say what you would do, so nothing was marked. Name an action." : "I could not find an idea in that. Say what happens next.");
     else if (result === "unsuitable") retry("Let's keep it friendly for everyone. Try another idea.");
     else retry("That didn't go through. Your words are still here.");
   };

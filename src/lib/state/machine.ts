@@ -101,6 +101,12 @@ export interface AppState {
   activeLine: string | null;
   /** The direction whose ending is loaded. Outlives a return to the question. */
   path: Verdict | null;
+  /** The ending now on stage. Kept while the question is re-read, replaced only by a new answer. */
+  outcome: { verdict: Verdict; kind: "choice" | "twist" } | null;
+  /** Replies at this fork that were not an answer. Empty string: nothing could be heard. */
+  misses: string[];
+  /** The last check did not come back. Nothing was marked. */
+  judgeError: boolean;
 
   speaking: string | null;
   said: { who: string | null; text: string } | null;
@@ -178,6 +184,9 @@ export const initialState: AppState = {
   heard: {},
   activeLine: null,
   path: null,
+  outcome: null,
+  misses: [],
+  judgeError: false,
   speaking: null,
   said: null,
   paused: false,

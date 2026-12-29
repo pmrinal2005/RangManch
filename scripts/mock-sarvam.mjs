@@ -133,6 +133,8 @@ async function formOf(req, body) {
 function decision(model, q, key, body, state = {}) {
   if (q.type === "noul") {
     if (key === "breaks") return { noul: String(body.state.answerEn).includes("MOCK-VETO") ? 0.9 : 0.05 };
+    if (key === "answered") return { noul: /MOCK-OFF|i dont know/i.test(String(body.state.answerEn)) ? 0.05 : 0.95 };
+    if (key === "idea") return { noul: /MOCK-OFF|i dont know/i.test(String(body.state.listenerSaid)) ? 0.05 : 0.95 };
     if (/Is the translation correct/.test(q.instructions)) return { noul: / Translation: ".*WRONG/.test(q.instructions) ? 0.1 : 0.95 };
     return { noul: /INVENTED/.test(q.instructions) ? 0.1 : 0.95 };
   }
@@ -144,7 +146,9 @@ function decision(model, q, key, body, state = {}) {
     pick = said.includes("MOCK-UNSAFE") ? "risky" : said.includes("MOCK-PARTLY") ? "caution" : "safe";
   } else if (key === "branch") {
     const said = String(body.state.answerEn);
-    pick = said.includes("MOCK-UNSAFE") ? "unsafe" : said.includes("MOCK-OFF") ? "unclear" : "safe";
+    // The drill quiz is proved by marking its own two buttons.
+    pick = said === body.state.unsafeButton || /MOCK-UNSAFE|MOCK-PARTLY/.test(said) ? "unsafe" : said.includes("MOCK-OFF") ? "unclear" : "safe";
+    if (said.includes("MOCK-PARTLY")) p = 0.6;
     if (said.includes("MOCK-LOW")) p = 0.7;
   } else if (key === "language") pick = "en";
   else if (model === "clef") {
@@ -232,6 +236,7 @@ export function startMock(port) {
             out = state.brokenPaint || user.includes("MOCK-BROKEN") ? { sky: "blue" } : user.includes("MOCK-SPARSE") ? { ...painting(), mid: painting().mid.slice(0, 1) } : { ...painting(), sky: state.paintSky ?? painting().sky };
           } else if (json.response_format.json_schema?.name === "drawing" && state.brokenDrawings) out = { parts: [] };
           else if (json.response_format.json_schema?.name === "drawing") out = drawing(user.includes("mistaken for \"") ? "repaired" : "first");
+          else if (system.startsWith("You write one quiz question")) out = { text: drillSpine.question.text, reask: drillSpine.question.reask, safeLabel: drillSpine.question.safeLabel, unsafeLabel: drillSpine.question.unsafeLabel, questionEn: drillSpine.question.questionEn };
           else if (system.startsWith("You name a short storybook")) out = { title: "Peacock and crow", brief: "A peacock and a crow." };
           else if (system.includes("plan the whole story") && user.includes("MOCK-CAST"))
             out = {
@@ -273,6 +278,9 @@ export function startMock(port) {
         }
         if (path === "/v2/systemone") {
           const json = (entry.json = JSON.parse(body));
+          // A marker in what was said rehearses the checker failing.
+          if (body.includes("MOCK-DOWN")) return res.writeHead(500, { "content-type": "application/json" }).end("{}");
+          if (body.includes("MOCK-GARBAGE")) return send({ answers: {} });
           return send({ answers: Object.fromEntries(Object.entries(json.questions).map(([k, q]) => [k, decision(json.model, q, k, json, state)])) });
         }
         if (path === "/speech-to-text") {

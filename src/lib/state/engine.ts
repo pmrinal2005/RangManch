@@ -1111,8 +1111,7 @@ export class StoryEngine {
       this.rememberFork();
     } else {
       this.patch(patch);
-      const verdict = this.state.answer?.verdict;
-      const tone = slot.startsWith("ending") && (verdict === "safe" || verdict === "unsafe") ? verdict : undefined;
+      const tone = slot.startsWith("ending") ? this.state.outcome?.verdict : undefined;
       this.timeline = { ...this.timelineFor(scene), fadeBackdrop, tone };
     }
     this.patch({ soundMissing: this.player.deaf || this.timeline.lines.some((l) => !l.voiced) });
@@ -1132,8 +1131,7 @@ export class StoryEngine {
     setTimeout(() => {
       if (this.player.blocked && !this.state.paused) this.patch({ needsTap: true });
     }, 450);
-    const verdict = this.state.answer?.verdict;
-    const mood = moodOf(scene, this.state.mode, slot, verdict === "unclear" ? undefined : verdict);
+    const mood = moodOf(scene, this.state.mode, slot, this.state.outcome?.verdict);
     this.timeline = { ...this.timeline, mood, moodFrom: before ?? mood, camera: cameraFor(scene, this.state.mode, slot, mood) };
   }
 
@@ -1175,7 +1173,7 @@ export class StoryEngine {
     else if (phase === "playing") this.enter(SLOTS[Math.min(3, SLOTS.indexOf(slot) + 1)]);
     else if (phase === "ending" && slot === "ending-1") this.enter("ending-2");
     else if (phase === "ending") {
-      if (this.state.answer?.verdict === "safe") this.timeline = { ...this.timeline, confettiFrom: this.player.now() };
+      if (this.state.outcome?.verdict === "safe") this.timeline = { ...this.timeline, confettiFrom: this.player.now() };
       this.setSlot("ending-2", "played");
       this.hearSlots(SLOTS.length);
       this.rememberEnding();
@@ -1192,7 +1190,9 @@ export class StoryEngine {
 
   /** The server decides. A finished story already knows where each button leads. */
   async answer(reply: { choice: Verdict } | { audio: Blob }) {
-    if (!this.flow("JUDGE", { answer: null })) return;
+    // A language switch in flight would leave the ending in the old language.
+    if (this.state.translating) return;
+    if (!this.flow("JUDGE", { answer: null, judgeError: false })) return;
     const { signal } = this.session;
     const t = this.player.now();
     if (this.timeline.question) this.timeline = { ...this.timeline, question: { ...this.timeline.question, thinkingFrom: t } };
@@ -1220,6 +1220,7 @@ export class StoryEngine {
       if (signal.aborted) return;
       const { verdict } = result;
       if (verdict === "unclear") {
+        this.patch({ misses: [...this.state.misses, result.heardEnglish ?? ""] });
         if (this.state.ask === 0) {
           this.flow("UNCLEAR", { ask: 1, answer: result, chosen: null });
           this.enter("question");
@@ -1231,7 +1232,7 @@ export class StoryEngine {
       }
       this.patch({ answer: result, chosen: verdict, path: verdict === this.state.path ? verdict : null });
       const q = this.story.question;
-      this.decide(verdict[0], "choice", verdict === "safe" ? q.safeLabel : q.unsafeLabel, ratingOf(verdict));
+      this.decide(verdict[0], "choice", verdict === "safe" ? q.safeLabel : q.unsafeLabel, ratingOf(verdict), result.heardEnglish ?? undefined);
       if (this.state.chapter < this.state.totalChapters - 1) {
         await this.nextChapter(verdict, result, signal);
         return;
@@ -1240,7 +1241,7 @@ export class StoryEngine {
       if (signal.aborted) return;
       this.stopThinking();
       this.keepChapter(verdict, verdict[0]);
-      this.flow("RESOLVE", { path: verdict });
+      this.flow("RESOLVE", { path: verdict, outcome: { verdict, kind: "choice" } });
       this.enter("ending-1");
     } catch (e) {
       if (signal.aborted) return;
@@ -1254,7 +1255,7 @@ export class StoryEngine {
         } else this.showcaseMode();
         return;
       }
-      this.flow("JUDGE_FAILED", { chosen: null, answer: null });
+      this.flow("JUDGE_FAILED", { chosen: null, answer: null, judgeError: true });
       if (this.still) this.toast(S.toast.endingMissing);
       else this.explain(e);
     }
@@ -1346,6 +1347,9 @@ export class StoryEngine {
       chosen: null,
       answer: null,
       path: ends,
+      outcome: ends ? { verdict: ends, kind: "choice" } : null,
+      misses: [],
+      judgeError: false,
       choiceOrder: this.shuffled(),
       said: null,
       activeLine: null,
@@ -1415,7 +1419,7 @@ export class StoryEngine {
     const slotScene = { ...this.state.slotScene };
     delete slotScene["ending-1"];
     delete slotScene["ending-2"];
-    this.patch({ slotScene, slots: { ...this.state.slots, question: "played", "ending-1": "waiting", "ending-2": "waiting" } });
+    this.patch({ slotScene, outcome: null, slots: { ...this.state.slots, question: "played", "ending-1": "waiting", "ending-2": "waiting" } });
 
     const code = codeOf(this.state.book.slice(0, this.state.chapter));
     const key = `${code}${verdict[0]}`;
@@ -1465,8 +1469,8 @@ export class StoryEngine {
 
   /** Finished open stories go to "Recent". Drills, recordings and transcripts never do. */
   private async keepStory() {
-    const { origin, mode, answer, language } = this.state;
-    if (mode !== "open" || !language || !answer || answer.verdict === "unclear") return;
+    const { origin, mode, outcome, language } = this.state;
+    if (mode !== "open" || !language || !outcome) return;
     // A saved story that grew a new branch keeps it.
     if (origin === "replay") {
       if (this.grew && this.recordId) await this.writeRecord(this.recordId);
@@ -1476,7 +1480,7 @@ export class StoryEngine {
     const { signal } = this.session;
     this.savedId ??= `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     await this.writeRecord(this.savedId);
-    const missing = other(answer.verdict);
+    const missing = other(outcome.verdict);
     // A longer story keeps the roads that were taken.
     if (signal.aborted || this.state.totalChapters > 1 || this.endings[missing[0]]) return;
     // Fetch the road not taken as well, so a replay can go either way offline.
@@ -1504,7 +1508,7 @@ export class StoryEngine {
     const main = MAIN_SLOTS.map((s) => scenes[slotScene[s] ?? ""]);
     if (!story || !language || main.some((s) => !s)) return;
     const road = codeOf(book.slice(0, chapter));
-    const step = book[chapter]?.step ?? this.state.answer?.verdict?.[0] ?? "s";
+    const step = book[chapter]?.step ?? this.state.outcome?.verdict[0] ?? "s";
     const pick = (v: Verdict) => this.endings[verdictOfStep(step) === v ? road + step : road + v[0]]?.map((sid) => scenes[sid]);
     const endings = { safe: pick("safe"), unsafe: pick("unsafe") };
     const earlier = book.slice(0, chapter).map((c) => ({ code: c.code, story: c.story, scenes: MAIN_SLOTS.map((s) => scenes[c.slotScene[s] ?? ""]), verdict: c.verdict as Verdict }));
@@ -1602,20 +1606,24 @@ export class StoryEngine {
   jump(slot: Slot) {
     const status = this.state.slots[slot];
     if (!this.canReplay || !["ready", "playing", "played"].includes(status)) return;
-    const event: FlowEvent = slot === "question" ? "TO_QUESTION" : slot.startsWith("ending") ? "TO_ENDING" : "TO_SCENE";
+    // An ending already judged can be re-entered from anywhere in the story.
+    const revisit = this.state.outcome && this.state.phase !== "ending" && this.state.phase !== "done";
+    const event: FlowEvent = slot === "question" ? "TO_QUESTION" : slot.startsWith("ending") ? (revisit ? "REVISIT_ENDING" : "TO_ENDING") : "TO_SCENE";
     if (slot === "question") {
       if (this.state.phase === "playing") {
         this.enter("question");
         return;
       }
-      if (!this.flow(event, { ask: this.state.ask === 2 ? 2 : 0, chosen: null, answer: null })) return;
+      if (!this.flow(event, { ask: this.state.ask === 2 ? 2 : 0, chosen: null, answer: null, judgeError: false })) return;
     } else if (!this.flow(event)) return;
     this.enter(slot);
   }
   /** From the first scene, with the same drawings. The question is asked afresh. */
   watchAgain() {
     if (this.state.totalChapters > 1 && this.state.chapter > 0) return this.openChapter(0);
-    if (!this.flow("TO_SCENE", { ask: 0, chosen: null, answer: null })) return;
+    if (!this.flow("TO_SCENE", { ask: 0, chosen: null, answer: null, outcome: null, path: null, misses: [], judgeError: false })) return;
+    // A drill run again starts with a clean sheet.
+    if (this.state.mode === "drill") this.patch({ decisions: [] });
     this.patch({ slots: { ...this.state.slots, "scene-2": "ready", "scene-3": "ready", question: "ready", "ending-1": "waiting", "ending-2": "waiting" } });
     this.enter("scene-1");
   }
@@ -1656,7 +1664,7 @@ export class StoryEngine {
   /* ---------- journey, twists and drawings ---------- */
 
   /** Records what was chosen at the fork on stage. */
-  private decide(step: string, kind: ChoiceKind, label: string, rating: Rating) {
+  private decide(step: string, kind: ChoiceKind, label: string, rating: Rating, said?: string) {
     const { book, chapter, decisions, journey, coop, totalChapters } = this.state;
     const code = codeOf(book.slice(0, chapter));
     const q = this.story.question;
@@ -1669,6 +1677,8 @@ export class StoryEngine {
       other: verdictOfStep(step) === "safe" ? q.unsafeLabel : q.safeLabel,
       rating,
       lang: this.story.language,
+      ...(said ? { said } : {}),
+      ...(this.state.mode === "drill" ? { ruleId: this.state.scenes[this.state.slotScene.question ?? ""]?.sourcePath } : {}),
       ...(coop ? { player: coop.players[turnOf(chapter, totalChapters)].name } : {}),
     };
     this.patch({
@@ -1777,7 +1787,8 @@ export class StoryEngine {
   }
 
   /** The listener's own twist, in words or as a drawing. */
-  async submitTwist(input: { text: string } | { sketch: Asset; name: string }): Promise<"ok" | "local" | "unsuitable" | "failed"> {
+  async submitTwist(input: { text: string } | { sketch: Asset; name: string }): Promise<"ok" | "local" | "unsuitable" | "unanswered" | "failed"> {
+    if (this.state.translating) return "failed";
     if (this.state.phase === "question") this.flow("LISTEN");
     if (this.state.phase !== "answering") return "failed";
     const sketch = "sketch" in input ? input : null;
@@ -1788,7 +1799,7 @@ export class StoryEngine {
       this.patch({ doodled: sketch.name || "drawing" });
       return "local";
     }
-    if (!this.flow("JUDGE", { answer: null, chosen: null })) return "failed";
+    if (!this.flow("JUDGE", { answer: null, chosen: null, judgeError: false })) return "failed";
     const { signal } = this.session;
     const t = this.player.now();
     if (this.timeline.question) this.timeline = { ...this.timeline, question: { ...this.timeline.question, thinkingFrom: t } };
@@ -1804,6 +1815,12 @@ export class StoryEngine {
       const c = this.api("twist", form);
       const res = await call(c.path, c.body, TwistResponse, { ...c.opts, timeoutMs: 90_000 });
       if (signal.aborted) return "failed";
+      if (res.status === "unanswered") {
+        this.patch({ writing: false, misses: [...this.state.misses, (input as { text: string }).text] });
+        this.stopThinking();
+        this.flow("JUDGE_FAILED", { chosen: null, answer: null });
+        return "unanswered";
+      }
       if (res.status === "unsuitable") {
         this.patch({ writing: false });
         this.stopThinking();
@@ -1853,7 +1870,7 @@ export class StoryEngine {
         slots: { ...this.state.slots, question: "played", "ending-1": "ready", "ending-2": "ready" },
       });
       this.keepChapter(res.verdict, res.step);
-      this.flow("RESOLVE", { path: null });
+      this.flow("RESOLVE", { path: null, outcome: { verdict: res.verdict, kind: "twist" } });
       this.enter("ending-1");
       return "ok";
     } catch (e) {
@@ -1862,7 +1879,7 @@ export class StoryEngine {
       this.patch({ writing: false });
       if (e instanceof ApiError && e.kind === "quota") this.showcaseMode();
       else {
-        this.flow("JUDGE_FAILED", { chosen: null, answer: null });
+        this.flow("JUDGE_FAILED", { chosen: null, answer: null, judgeError: true });
         this.explain(e);
       }
       return "failed";
@@ -2046,14 +2063,14 @@ export class StoryEngine {
 
   /** Everything an export needs, frozen at this moment. Null until the story is complete. */
   exportSnapshot(): ExportSnapshot | null {
-    const { story, language, mode, answer, scenes, slotScene, brief, book, chapter, totalChapters, aspect } = this.state;
-    if (exportBlock(this.state) || !story || !language || !answer || answer.verdict === "unclear") return null;
+    const { story, language, mode, outcome, scenes, slotScene, brief, book, chapter, totalChapters, aspect } = this.state;
+    if (exportBlock(this.state) || !story || !language || !outcome) return null;
     const last = SLOTS.map((slot) => ({ slot, scene: scenes[slotScene[slot] as string] }));
     const parts: ExportSnapshot["parts"] =
       totalChapters > 1
         ? [
             ...book.slice(0, chapter).flatMap((c, i) => MAIN_SLOTS.map((slot) => ({ slot, scene: scenes[c.slotScene[slot] as string], chapter: i, question: c.story.question, verdict: c.verdict as Verdict, label: this.ownWords(c.code) }))),
-            ...last.map((p) => ({ ...p, chapter, question: story.question, verdict: answer.verdict as Verdict, label: this.ownWords(codeOf(book.slice(0, chapter))) })),
+            ...last.map((p) => ({ ...p, chapter, question: story.question, verdict: outcome.verdict, label: this.ownWords(codeOf(book.slice(0, chapter))) })),
           ]
         : last.map((p) => ({ ...p, label: this.ownWords("") }));
     const clips: Record<string, Clip> = {};
@@ -2068,7 +2085,7 @@ export class StoryEngine {
       language,
       mode,
       aspect,
-      verdict: answer.verdict,
+      verdict: outcome.verdict,
       title: titleOf(this.state) ?? story.title,
       brief: brief?.brief ?? story.brief,
       parts,

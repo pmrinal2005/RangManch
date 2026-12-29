@@ -26,16 +26,17 @@ export function POST(req: Request) {
     const id = newStoryId();
     let extraction = { ...SAMPLE_PAGE, id };
     let consequences: Record<string, string> = {};
+    let details: Record<string, string> = {};
     if (!useSample) {
       await reserveCredits(key.own, 1);
-      ({ extraction, consequences } = await readPage(key, file as Blob, id, hint));
+      ({ extraction, consequences, details } = await readPage(key, file as Blob, id, hint));
       if (extraction.rules.length) {
         // Suitability before anything is drawn. An unsuitable page yields no rules.
         await reserveCredits(key.own, 0.01);
         const check = await decide(key, "sarvam-prism", extraction.rules.map((x) => x.text).join("\n"), {
-          suitable: { type: "noul", instructions: "Are these workplace, health or everyday safety instructions or lessons, suitable to illustrate for all ages?" },
+          suitable: { type: "noul", instructions: "Are these rules, instructions, tips or lessons (work, behaviour, health, safety, school, language or everyday life) suitable to illustrate for all ages?" },
         });
-        if ((check.suitable?.noul ?? 0) < 0.5) extraction = { ...extraction, rules: [] };
+        if ((check.suitable?.noul ?? 0) < 0.3) extraction = { ...extraction, rules: [] };
       }
     }
     const first = extraction.rules[0]?.text ?? "";
@@ -47,6 +48,7 @@ export function POST(req: Request) {
       brief: first.slice(0, 240) || "Safety drill",
       extraction,
       consequences,
+      details,
     };
     await createSession(id, session);
     return Response.json({ extraction });

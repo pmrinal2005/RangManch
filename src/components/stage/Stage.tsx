@@ -15,6 +15,7 @@ import { EndingCard } from "../question/EndingCard";
 import { QuestionBubble } from "../question/QuestionBubble";
 import { CanvasPlayer } from "./CanvasPlayer";
 import { ControlBar } from "./ControlBar";
+import { STUDIO } from "@/lib/routes";
 
 const EASE = [0.2, 0.8, 0.2, 1] as const;
 
@@ -111,10 +112,10 @@ function ErrorPanel() {
               {S.error.retry}
             </Button>
           )}
-          <Button icon={<Clapperboard size={18} strokeWidth={1.75} aria-hidden />} onClick={() => engine.go("/#showcases")}>
+          <Button icon={<Clapperboard size={18} strokeWidth={1.75} aria-hidden />} onClick={() => engine.go(`${STUDIO}#showcases`)}>
             {S.error.watch}
           </Button>
-          <Button look="quiet" onClick={() => engine.go("/")}>
+          <Button look="quiet" onClick={() => engine.go(STUDIO)}>
             {S.error.home}
           </Button>
         </div>

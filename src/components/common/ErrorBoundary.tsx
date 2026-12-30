@@ -5,6 +5,7 @@ import { Component, type ReactNode } from "react";
 import { S } from "@/lib/strings";
 import { Button, buttonStyle } from "./Button";
 import { EmptyStage } from "./EmptyStage";
+import { STUDIO } from "@/lib/routes";
 
 /** What people see when a screen breaks. Friendly, with two ways out. */
 export function BrokenScene({ onRetry }: { onRetry: () => void }) {
@@ -17,7 +18,7 @@ export function BrokenScene({ onRetry }: { onRetry: () => void }) {
         <Button look="primary" icon={<RotateCcw size={18} strokeWidth={2} aria-hidden />} onClick={onRetry}>
           {S.error.retry}
         </Button>
-        <Link href="/#showcases" className={buttonStyle("secondary")}>
+        <Link href={`${STUDIO}#showcases`} className={buttonStyle("secondary")}>
           <Clapperboard size={18} strokeWidth={1.75} aria-hidden />
           {S.error.watch}
         </Link>

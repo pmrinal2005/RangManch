@@ -10,6 +10,7 @@ import { AppLink } from "./AppLink";
 import { BrandMark } from "./BrandMark";
 import { KeyPill } from "./KeyPill";
 import { ThemeToggle } from "./ThemeToggle";
+import { STUDIO } from "@/lib/routes";
 
 export const MenuContext = createContext<() => void>(() => undefined);
 
@@ -76,7 +77,7 @@ export function TopNav() {
     const behavior = engine.reduced ? "auto" : "smooth";
     if (id === "home") window.scrollTo({ top: 0, behavior });
     else document.getElementById(id)?.scrollIntoView({ behavior, block: "start" });
-    window.history.replaceState(null, "", id === "home" ? "/" : `/#${id}`);
+    window.history.replaceState(null, "", id === "home" ? STUDIO : `${STUDIO}#${id}`);
   };
 
   return (
@@ -84,7 +85,7 @@ export function TopNav() {
       <div className="grid h-[52px] grid-cols-[1fr_auto_1fr] items-center px-2 md:px-6">
         <MenuButton />
         <span className="max-md:hidden" />
-        <AppLink href="/" className="flex h-11 items-center gap-2 text-[17px] font-extrabold md:hidden">
+        <AppLink href={STUDIO} className="flex h-11 items-center gap-2 text-[17px] font-extrabold md:hidden">
           <BrandMark size={24} />
           {S.brand}
         </AppLink>
@@ -107,7 +108,7 @@ function SectionNav({ now, jump, className, pill }: { now: Section; jump: (id: S
         {ITEMS.map(([id, label]) => (
           <li key={id}>
             <a
-              href={id === "home" ? "/" : `#${id}`}
+              href={id === "home" ? STUDIO : `#${id}`}
               onClick={(e) => {
                 e.preventDefault();
                 jump(id);

@@ -23,7 +23,7 @@ for (const slug of SLUGS) {
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("request", (r) => counting && new URL(r.url()).pathname.startsWith("/api/") && api++);
   try {
-    await page.goto(base, { waitUntil: "networkidle" });
+    await page.goto(base + "/studio", { waitUntil: "networkidle" });
     await page.getByRole("button", { name: "Skip" }).click({ timeout: 3000 }).catch(() => {});
     // Showcase pages, voices and fonts are fetched ahead in the first seconds.
     await page.waitForTimeout(6000);

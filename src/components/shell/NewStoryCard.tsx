@@ -3,11 +3,12 @@ import { Plus } from "lucide-react";
 import { engine } from "@/lib/state/engine";
 import { askComposer } from "@/lib/state/ui";
 import { S } from "@/lib/strings";
+import { STUDIO } from "@/lib/routes";
 
 /** Back to the composer with the mic in focus, from any page. */
 export function newStory() {
   if (!engine.generating) askComposer({ kind: "mic" });
-  if (location.pathname !== "/") engine.go("/");
+  if (location.pathname !== STUDIO) engine.go(STUDIO);
 }
 
 export function NewStoryCard({ onDone }: { onDone?: () => void }) {

@@ -8,13 +8,14 @@ import { S } from "@/lib/strings";
 import { Missing } from "../common/Missing";
 import { ProjectSetup } from "../setup/ProjectSetup";
 import { StageScreen } from "./StageScreen";
+import { STUDIO } from "@/lib/routes";
 
 /** /story/new. The story starts on Home; opened cold, there is nothing to show here. */
 export function LiveStage() {
   const router = useRouter();
   const { phase } = useApp();
   useEffect(() => {
-    if (engine.get().phase === "home") router.replace("/");
+    if (engine.get().phase === "home") router.replace(STUDIO);
   }, [router]);
   // Also while a cancelled story is on its way home.
   return phase === "home" ? <div className="min-h-dvh" /> : <StageScreen />;
@@ -37,7 +38,7 @@ export function ShowcaseStage({ slug }: { slug: string }) {
             void engine.player.unlock();
             void engine.openShowcase(s, (line, lang) => audioUrl(s.id, lang, line), aspect);
           }}
-          onCancel={() => router.push("/")}
+          onCancel={() => router.push(STUDIO)}
         />
       </div>
     );

@@ -9,6 +9,7 @@ import { PageCrop } from "../drill/PageView";
 import { newStory } from "../shell/NewStoryCard";
 import { ReelButton } from "../reel/ReelButton";
 import { WrapActions } from "../wrap/Wrap";
+import { STUDIO } from "@/lib/routes";
 
 /** What happens after the last line. Kind either way: no buzzer and no red. */
 export function EndingCard({ onFresh, docked }: { onFresh?: () => void; docked?: boolean }) {
@@ -72,7 +73,7 @@ export function EndingCard({ onFresh, docked }: { onFresh?: () => void; docked?:
         <Button icon={<RotateCcw {...small} />} onClick={() => engine.watchAgain()} className="whitespace-nowrap !px-2">
           {S.ending.again}
         </Button>
-        <Button icon={<Home {...small} />} onClick={() => engine.go("/")} className="!px-2">
+        <Button icon={<Home {...small} />} onClick={() => engine.go(STUDIO)} className="!px-2">
           {S.ending.home}
         </Button>
         <LanguagePicker>

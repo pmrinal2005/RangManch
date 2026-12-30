@@ -28,6 +28,7 @@ import { PageStrip } from "./PageStrip";
 import { RuleCards } from "./RuleCards";
 import { SourceDrawer } from "./SourceDrawer";
 import { UploadCard, type PagePreview } from "./UploadCard";
+import { STUDIO } from "@/lib/routes";
 
 /** Room for the whole drill on one screen. Smaller screens stack and scroll. */
 const FIT_QUERY = "(min-width: 900px) and (min-height: 600px)";
@@ -191,7 +192,7 @@ export default function DrillScreen() {
       <div className="drill-top">
       <header className="flex min-h-14 items-center gap-1 pt-[env(safe-area-inset-top)]">
         <MenuButton className="-ml-2" />
-        <AppLink href="/" className="drill-home press -ml-1 flex h-11 items-center gap-1 rounded-btn pl-1.5 pr-3 text-body font-semibold text-text-2 hover:bg-surface-2 hover:text-text md:-ml-2">
+        <AppLink href={STUDIO} className="drill-home press -ml-1 flex h-11 items-center gap-1 rounded-btn pl-1.5 pr-3 text-body font-semibold text-text-2 hover:bg-surface-2 hover:text-text md:-ml-2">
           <ChevronLeft size={20} strokeWidth={1.75} aria-hidden />
           {S.nav.home}
         </AppLink>

@@ -40,7 +40,7 @@ async function story(n, { delay = 0, idea = "a peacock and a crow fix a cart" } 
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto(BASE);
+  await page.goto(BASE + "/studio");
   await page.getByRole("button", { name: "Skip" }).click({ timeout: 3000 }).catch(() => {});
   await page.getByRole("tab", { name: "Type" }).click();
   await page.locator("#idea").fill(idea);
@@ -74,7 +74,7 @@ try {
   const calls = () => mock.log.filter((e) => e.json?.response_format?.json_schema?.name === "backdrop").length;
   check("one place, one painting call", calls() === 1, String(calls()));
   await s.page.waitForTimeout(2500);
-  await s.page.goto(BASE);
+  await s.page.goto(BASE + "/studio");
   await s.page.goto(BASE + (await s.page.locator('a[href^="/story/"]').first().getAttribute("href")));
   await s.page.locator(".stage-box canvas").first().waitFor();
   await s.page.waitForTimeout(2500);

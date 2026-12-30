@@ -1,0 +1,159 @@
+/* Curtains unfolding: each half gathers into its pleats as it is drawn to the wing. */
+.curtain {
+  --accent: #ff8a3d;
+  --text: #f6f5f3;
+  --curtain-time: 1.35s;
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  overflow: hidden;
+  visibility: visible;
+}
+
+.curtain[data-open="true"] {
+  visibility: hidden;
+  pointer-events: none;
+  transition: visibility 0s linear var(--curtain-time);
+}
+
+.curtain__spotlight {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 55%, rgba(255, 186, 110, 0.35), transparent 55%);
+  transition: opacity var(--curtain-time) ease;
+}
+
+.curtain__half {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 50.5%;
+  background:
+    linear-gradient(180deg, rgba(0, 0, 0, 0.55), transparent 22%, transparent 72%, rgba(0, 0, 0, 0.6)),
+    repeating-linear-gradient(90deg, #3d0610 0, #8f1424 4.5%, #b3202f 6.5%, #7a0f1f 9%, #3d0610 12.5%);
+  box-shadow: 0 0 60px rgba(0, 0, 0, 0.75);
+  transition: transform var(--curtain-time) cubic-bezier(0.7, 0, 0.22, 1);
+  will-change: transform;
+}
+
+/* Gold hem */
+.curtain__half::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 14px;
+  background: repeating-linear-gradient(90deg, #f3c969 0 4px, #a87423 4px 8px);
+}
+
+.curtain__half--left {
+  left: 0;
+  transform-origin: left top;
+}
+
+.curtain__half--right {
+  right: 0;
+  transform-origin: right top;
+}
+
+.curtain[data-open="true"] .curtain__half--left {
+  transform: translateX(-101%) scaleX(0.35);
+}
+
+.curtain[data-open="true"] .curtain__half--right {
+  transform: translateX(101%) scaleX(0.35);
+}
+
+.curtain__valance {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: clamp(56px, 11vh, 110px);
+  background: repeating-linear-gradient(90deg, #4a0813 0, #a91c2c 30px, #4a0813 60px);
+  border-top: 8px solid #c8943a;
+  -webkit-mask: radial-gradient(60px 100% at 50% 0, #000 98%, transparent) 0 0 / 120px 100% repeat-x;
+  mask: radial-gradient(60px 100% at 50% 0, #000 98%, transparent) 0 0 / 120px 100% repeat-x;
+  transition: transform var(--curtain-time) cubic-bezier(0.7, 0, 0.22, 1);
+}
+
+.curtain[data-open="true"] .curtain__valance {
+  transform: translateY(-102%);
+}
+
+.curtain__copy {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  padding: 0 1.5rem;
+  color: var(--text);
+  text-align: center;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.85);
+  transition: opacity 0.3s ease;
+}
+
+.curtain__mark {
+  display: grid;
+  place-items: center;
+  width: 96px;
+  height: 96px;
+  border: 1px solid rgba(243, 201, 105, 0.55);
+  border-radius: 999px;
+  background: rgba(10, 4, 6, 0.82);
+}
+
+.curtain__eyebrow {
+  font-size: 11px;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  opacity: 0.85;
+}
+
+.curtain__title {
+  font-size: clamp(28px, 6vw, 44px);
+  font-style: italic;
+  font-family: var(--lp-serif, Georgia), serif;
+}
+
+.curtain[data-open="true"] .curtain__copy,
+.curtain[data-open="true"] .curtain__spotlight {
+  opacity: 0;
+}
+
+/* Reduced motion: fade instead of sweeping. */
+@media (prefers-reduced-motion: reduce) {
+  .curtain {
+    --curtain-time: 0.4s;
+  }
+  .curtain[data-open="true"] {
+    opacity: 0;
+    transition:
+      opacity var(--curtain-time) ease,
+      visibility 0s linear var(--curtain-time);
+  }
+  .curtain .curtain__half,
+  .curtain .curtain__valance {
+    transform: none;
+    transition: none;
+  }
+}
+
+html[data-motion="reduce"] .curtain {
+  --curtain-time: 0.4s;
+}
+html[data-motion="reduce"] .curtain[data-open="true"] {
+  opacity: 0;
+  transition:
+    opacity var(--curtain-time) ease,
+    visibility 0s linear var(--curtain-time);
+}
+html[data-motion="reduce"] .curtain .curtain__half,
+html[data-motion="reduce"] .curtain .curtain__valance {
+  transform: none;
+  transition: none;
+}

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { STUDIO } from "../routes";
 import { showcaseAssets, showcaseIn, type Showcase } from "@/fixtures/showcases";
 import { SAMPLE_PAGE } from "@/fixtures/stories";
 import { ApiError, call, delay, within } from "../api";
@@ -359,14 +360,14 @@ export class StoryEngine {
     this.patch({ leaveTo: null });
   }
   leave() {
-    const to = this.state.leaveTo ?? "/";
+    const to = this.state.leaveTo ?? STUDIO;
     this.patch({ leaveTo: null });
     this.reset();
     this.navigate(to);
   }
   /** The Cancel button: stop everything and go home, no questions asked. */
   cancelStory() {
-    const back = this.home === "/drill" ? null : "/";
+    const back = this.home === "/drill" ? null : STUDIO;
     this.reset();
     if (back && location.pathname !== back) this.navigate(back, true);
   }
@@ -445,7 +446,7 @@ export class StoryEngine {
   }
   private sendHome(note: string | null) {
     this.reset(note);
-    if (location.pathname !== "/") this.navigate("/", true);
+    if (location.pathname !== STUDIO) this.navigate(STUDIO, true);
   }
 
   toast(text: string, tone: "info" | "error" = "info", seconds?: number) {
@@ -2604,7 +2605,7 @@ export class StoryEngine {
     }
     if (unknownStory) this.toast(S.toast.lostAgain, "error");
     else this.explain(e);
-    if (this.home === NEW_STORY && location.pathname === "/") {
+    if (this.home === NEW_STORY && location.pathname === STUDIO) {
       // It failed before the stage opened. Stay here, with the words still in the box.
       this.reset(S.composer.unfinished);
       return;

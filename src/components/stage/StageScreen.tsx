@@ -27,6 +27,7 @@ import { Stepper } from "./Stepper";
 import { StoryInfo } from "./StoryInfo";
 import { Timeline } from "./Timeline";
 import { TranscriptCard } from "./TranscriptCard";
+import { STUDIO } from "@/lib/routes";
 
 function Details({ onJump }: { onJump?: () => void }) {
   const { story, origin, phase } = useApp();
@@ -103,7 +104,7 @@ export function StageScreen() {
       <header className="sticky top-0 z-20 border-b border-line bg-bg/80 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
         <div className="flex h-14 items-center gap-1 px-2 md:px-4 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:gap-4">
           <div className="flex min-w-0 flex-1 items-center gap-1">
-            <AppLink href="/" className="press flex h-11 shrink-0 items-center gap-1 rounded-btn pl-1.5 pr-2.5 text-body font-semibold text-text-2 hover:bg-surface-2 hover:text-text">
+            <AppLink href={STUDIO} className="press flex h-11 shrink-0 items-center gap-1 rounded-btn pl-1.5 pr-2.5 text-body font-semibold text-text-2 hover:bg-surface-2 hover:text-text">
               <ChevronLeft size={20} strokeWidth={1.75} aria-hidden />
               {S.nav.back}
             </AppLink>

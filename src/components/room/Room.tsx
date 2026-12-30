@@ -13,6 +13,7 @@ import { AppLink } from "../shell/AppLink";
 import { field } from "./CreateRoom";
 import { RoomHeader } from "./RoomHeader";
 import { RoomStage } from "./RoomStage";
+import { STUDIO } from "@/lib/routes";
 
 const REACTIONS = ["👏", "😂", "😮", "🔥"];
 
@@ -144,7 +145,7 @@ export function Room({ code }: { code: string }) {
       <Shell>
         <div className="card mt-6 grid gap-3 p-6 text-center">
           <p className="text-body font-bold">{dead}</p>
-          <AppLink href="/" className="press mx-auto inline-flex min-h-11 items-center rounded-btn bg-primary px-4 font-bold text-primary-ink">
+          <AppLink href={STUDIO} className="press mx-auto inline-flex min-h-11 items-center rounded-btn bg-primary px-4 font-bold text-primary-ink">
             Back to Home and solo play
           </AppLink>
         </div>

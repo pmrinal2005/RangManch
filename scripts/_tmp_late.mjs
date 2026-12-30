@@ -51,7 +51,7 @@ try {
   page.on("response", (r) => {
     if (r.url().includes("/api/asset") && r.request().postDataJSON()?.repair) repaired = r.ok();
   });
-  await page.goto(BASE);
+  await page.goto(BASE + "/studio");
   await page.getByRole("button", { name: "Skip" }).click({ timeout: 3000 }).catch(() => {});
   await page.getByRole("tab", { name: "Type" }).click();
   await page.locator("#idea").fill("a peacock and a crow fix a cart");

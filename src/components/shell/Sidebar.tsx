@@ -13,6 +13,7 @@ import { NewStoryCard } from "./NewStoryCard";
 import { RecentList } from "./RecentList";
 import { SidebarFooter } from "./SidebarFooter";
 import { useRail } from "./useRail";
+import { STUDIO } from "@/lib/routes";
 
 const ROW = "press group relative flex h-11 w-full min-w-0 items-center gap-3 overflow-hidden rounded-btn pl-3 text-left text-body font-semibold";
 
@@ -67,11 +68,11 @@ export function SidebarContent({
   const path = usePathname();
   const section = useSection();
   const pill = drawer ? "pill-drawer" : "pill-side";
-  const active = path === "/" ? (section === "showcases" ? "showcases" : "home") : path.startsWith("/showcase") ? "showcases" : path.startsWith("/drill") ? "drill" : null;
+  const active = path === STUDIO ? (section === "showcases" ? "showcases" : "home") : path.startsWith("/showcase") ? "showcases" : path.startsWith("/drill") ? "drill" : null;
 
   const links = [
-    { id: "home", href: "/", label: S.nav.home, icon: Home, isNew: false },
-    { id: "showcases", href: "/#showcases", label: S.nav.showcases, icon: Clapperboard, isNew: false },
+    { id: "home", href: STUDIO, label: S.nav.home, icon: Home, isNew: false },
+    { id: "showcases", href: `${STUDIO}#showcases`, label: S.nav.showcases, icon: Clapperboard, isNew: false },
     { id: "drill", href: "/drill", label: S.nav.drill, icon: ShieldCheck, isNew: true },
   ];
 
@@ -79,7 +80,7 @@ export function SidebarContent({
     <nav aria-label={S.nav.main} className="flex h-full min-h-0 w-full flex-col">
       {header ?? (
         <div className="flex h-16 shrink-0 items-center px-[9px]">
-          <AppLink href="/" data-brand aria-label={`${S.brand}: ${S.nav.home}`} onClick={onDone} className="flex h-11 w-full items-center gap-2.5 overflow-hidden rounded-btn pl-0.5">
+          <AppLink href={STUDIO} data-brand aria-label={`${S.brand}: ${S.nav.home}`} onClick={onDone} className="flex h-11 w-full items-center gap-2.5 overflow-hidden rounded-btn pl-0.5">
             <BrandLockup />
           </AppLink>
         </div>
@@ -95,7 +96,7 @@ export function SidebarContent({
                 href={l.href}
                 onClick={() => {
                   onDone?.();
-                  if (l.id === "home" && path === "/") window.scrollTo({ top: 0, behavior: engine.reduced ? "auto" : "smooth" });
+                  if (l.id === "home" && path === STUDIO) window.scrollTo({ top: 0, behavior: engine.reduced ? "auto" : "smooth" });
                 }}
                 aria-current={active === l.id ? "page" : undefined}
                 className={cx(ROW, active === l.id ? "text-text" : "text-text-2 hover:bg-surface-2/60 hover:text-text")}

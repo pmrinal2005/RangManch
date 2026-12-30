@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
-import { AppShell } from "@/components/shell/AppShell";
+import { StageCurtain } from "@/components/curtain/StageCurtain";
+import { ShellGate } from "@/components/shell/ShellGate";
 import { fontVariables } from "@/lib/fonts";
 import { BOOT_SCRIPT } from "@/lib/state/boot";
 import "./globals.css";
@@ -31,7 +32,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <script>{BOOT_SCRIPT}</script>
       </head>
       <body>
-        <AppShell>{children}</AppShell>
+        <ShellGate>{children}</ShellGate>
+        <StageCurtain />
       </body>
     </html>
   );

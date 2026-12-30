@@ -66,7 +66,7 @@ async function run({ text, clip }, n) {
   });
   const result = { idea: text ?? `spoken ${clip}`, ok: false, firstSound: null, drawn: "", note: "" };
   try {
-    await page.goto(base);
+    await page.goto(base + "/studio");
     await page.waitForTimeout(1500);
     await page.getByRole("button", { name: "Skip" }).click({ timeout: 3000 }).catch(() => {});
     let submitted;

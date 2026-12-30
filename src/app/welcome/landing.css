@@ -1,0 +1,102 @@
+/*
+ * The landing page at "/". Colours, type and radii come from globals.css, the same
+ * tokens the studio uses; this file only adds what the page has of its own.
+ * Every rule is scoped with an lp- class, so nothing leaks into the studio.
+ */
+
+html:has(.lp-root) {
+  scroll-behavior: smooth;
+}
+
+.lp-title {
+  font-size: clamp(38px, 5.2vw, 76px);
+  font-weight: 800;
+  line-height: 1.02;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+.lp-title-sm {
+  font-size: clamp(30px, 3.7vw, 54px);
+  font-weight: 800;
+  line-height: 1.06;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+.lp-lead {
+  max-width: 46ch;
+  color: var(--text-2);
+  font-size: clamp(17px, 1.4vw, 20px);
+  line-height: 1.5;
+}
+
+/* Words slide in over the first drawing. They are readable from the first frame. */
+.lp-rise {
+  animation: lp-rise 700ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes lp-rise {
+  from {
+    opacity: 0;
+    transform: translateY(26px);
+  }
+}
+.lp-pop {
+  animation: lp-pop 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes lp-pop {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+}
+
+.lp-bar {
+  animation: lp-bar 700ms ease-in-out infinite alternate;
+}
+@keyframes lp-bar {
+  from {
+    transform: scaleY(0.2);
+  }
+}
+
+/* The sample page: its text is sized by the page itself, like a printed sheet. */
+.lp-page {
+  container-type: inline-size;
+}
+.lp-page p {
+  font-size: 4.1cqw;
+  line-height: 1.4;
+}
+.lp-page p.lp-page-title {
+  font-size: 6.6cqw;
+}
+.lp-page p.lp-page-head {
+  font-size: 5cqw;
+}
+.lp-marker {
+  padding: 0.12em 0.2em;
+  background: linear-gradient(#ddf34a, #ddf34a) no-repeat 0 60% / 0% 88%;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+/* Flat cloth with drawn folds, the same colours as the painted theatre. */
+.lp-drape {
+  background: repeating-linear-gradient(90deg, #8f2f3f 0 7.6%, #6d2130 7.6% 8.2%, #99364a 8.2% 14%, #6d2130 14% 14.6%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:has(.lp-root) {
+    scroll-behavior: auto;
+  }
+  .lp-rise,
+  .lp-pop,
+  .lp-bar {
+    animation: none;
+  }
+}
+[data-motion="reduce"]:has(.lp-root) {
+  scroll-behavior: auto;
+}
+[data-motion="reduce"] :is(.lp-rise, .lp-pop, .lp-bar) {
+  animation: none;
+}
